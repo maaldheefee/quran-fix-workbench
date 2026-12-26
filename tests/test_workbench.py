@@ -14,7 +14,8 @@ from PIL import Image
 from app import create_app
 from quran_workbench.diff_assist import analyze_thaana_diff, compute_word_diff
 from quran_workbench.pdf_indexer import PDFIndexer
-from quran_workbench.repo_store import RepoStore
+from quran_workbench.pr_review import PRReviewManager, parse_pr_reference
+from quran_workbench.repo_store import RepoStore, parse_false_reports_from_log
 from quran_workbench.surah_meta import SURAH_LIST, SURAH_META, TOTAL_AYAHS
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -137,21 +138,23 @@ class TestPDFIndexer(unittest.TestCase):
 class TestDiffAssist(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        from quran_workbench.repo_store import parse_master_bytes
+
         cls.indexer = PDFIndexer(SEED_CACHE)
-        cls.store = RepoStore(SEED_CACHE)
+        cls.master_verses = parse_master_bytes(
+            (SEED_CACHE / "master_dv.divehi.txt").read_bytes()
+        )["verses"]
 
     def test_clean_verse_4_1_high_similarity(self) -> None:
-        v = self.store.get_verse_details(4, 1)
         entry = self.indexer.get_index(4)["ayahs"]["1"]
-        res = analyze_thaana_diff(v["current_text"], entry["thaana_lines"])
+        res = analyze_thaana_diff(self.master_verses[(4, 1)], entry["thaana_lines"])
         self.assertTrue(res["available"])
         self.assertGreaterEqual(res["similarity"], 0.98)
         self.assertEqual(res["diff_count"], 0)
 
     def test_marked_verse_4_10_detects_real_differences(self) -> None:
-        v = self.store.get_verse_details(4, 10)
         entry = self.indexer.get_index(4)["ayahs"]["10"]
-        res = analyze_thaana_diff(v["current_text"], entry["thaana_lines"])
+        res = analyze_thaana_diff(self.master_verses[(4, 10)], entry["thaana_lines"])
         self.assertTrue(res["has_differences"])
         self.assertGreater(res["diff_count"], 0)
         diff_words = [t["text"] for t in res["master_tokens"] if t["kind"] == "diff"]
@@ -285,9 +288,131 @@ class TestFlaskAPI(unittest.TestCase):
         self.assertEqual(r_rev.status_code, 200)
         self.assertEqual(r_rev.get_json()["verse"]["status"], "false_report")
 
-        r_pr = self.client.get("/api/export/pr-summary")
+        r_pr = self.client.get("/api/export/pr-summary?scope=branch")
         self.assertEqual(r_pr.status_code, 200)
         self.assertIn("inshal.dev Issue Fix Progress", r_pr.get_json()["markdown"])
+
+        r_search = self.client.get("/api/search?q=4:10")
+        self.assertEqual(r_search.status_code, 200)
+        self.assertEqual(len(r_search.get_json()["results"]), 1)
+
+        r_chk = self.client.post(
+            "/api/diff-check/4/10",
+            data=json.dumps({"text": "ޓެސްޓް"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_chk.status_code, 200)
+        self.assertTrue(r_chk.get_json()["diff_assist"]["has_differences"])
+
+        r_commit_prev = self.client.get("/api/git/commit-preview?surah=4&preset=inshal")
+        self.assertEqual(r_commit_prev.status_code, 200)
+        self.assertIn("fix(surah-4)", r_commit_prev.get_json()["commit_message"])
+
+
+@unittest.skipUnless(_has_seeded_master(), "Run 'python3 scripts/preindex.py --sample' to cache master_dv.divehi.txt")
+class TestSplitPRTrackingAndReview(unittest.TestCase):
+    def setUp(self) -> None:
+        import subprocess
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="qfw_git_"))
+        self.repo_dir = self.tmp / "repo"
+        self.repo_dir.mkdir()
+        self.cache_dir = self.tmp / "cache"
+        self.cache_dir.mkdir()
+        shutil.copy(SEED_CACHE / "scanned_marked_verses.json", self.cache_dir / "scanned_marked_verses.json")
+        shutil.copy(SEED_CACHE / "master_dv.divehi.txt", self.repo_dir / "master_dv.divehi.txt")
+
+        def git(*args: str) -> str:
+            return subprocess.check_output(
+                ["git", *args], cwd=self.repo_dir, text=True
+            ).strip()
+
+        git("init", "-b", "dev")
+        git("config", "user.name", "Test User")
+        git("config", "user.email", "test@example.com")
+        git("add", "master_dv.divehi.txt")
+        git("commit", "-m", "chore: baseline before inshal fixes")
+        self.baseline_sha = git("rev-parse", "HEAD")
+
+        # Simulate earlier merged PR fixing 1:5 and noting False-Report: 3:191
+        store = RepoStore(self.cache_dir, repo_path=self.repo_dir)
+        store.save_verse(1, 5, "އަޅަމެން އަޅުކަންކުރަނީ، ހަމައެކަނި އިބަރަސްކަލާނގެއަށެވެ. (ޓެސްޓް)")
+        git("add", "master_dv.divehi.txt")
+        git(
+            "commit",
+            "-m",
+            "fix(surah-1): update translation for Al-Fatihah\n\nFalse-Report: 3:191 (verified correct against PDF)",
+        )
+
+        # Create a new split-PR branch off dev and fix 4:10
+        git("checkout", "-b", "fix/surah-4")
+        self.store = RepoStore(self.cache_dir, repo_path=self.repo_dir)
+        self.store.set_repo_path(str(self.repo_dir), baseline_sha=self.baseline_sha)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_three_way_baseline_tracking_and_commit_helper(self) -> None:
+        self.store.save_verse(4, 10, "ހަމަކަށަވަރުން، އަނިޔާވެރިވުމުގެގޮތުން يتيم ންގެ މުދާ ކައިއުޅޭ މީހުން (ދަންނާށެވެ!)")
+        prog = self.store.build_progress_payload()
+        self.assertTrue(prog["baseline_available"])
+        self.assertEqual(prog["merged_fixed"], 1)   # 1:5 merged into dev
+        self.assertEqual(prog["branch_fixed"], 1)   # 4:10 in this split PR
+        self.assertEqual(prog["false_report"], 1)   # 3:191 parsed from merged commit trailer
+
+        # Check individual verse statuses
+        self.assertEqual(self.store.get_verse_details(1, 5)["status"], "merged")
+        self.assertEqual(self.store.get_verse_details(4, 10)["status"], "fixed")
+        self.assertEqual(self.store.get_verse_details(3, 191)["status"], "false_report")
+
+        # Per-surah commit preview & direct commit
+        preview = self.store.build_surah_commit_preview(surah=4, preset="inshal")
+        self.assertTrue(preview["can_commit_directly"])
+        self.assertIn("fix(surah-4): update translation for An-Nisa'", preview["commit_message"])
+        self.assertIn("Fixed verses (inshal.dev): 4:10", preview["commit_message"])
+
+        commit_res = self.store.git_commit_master(preview["commit_message"])
+        self.assertTrue(commit_res["sha"])
+
+        # Scoped Split-PR markdown covers Surah 4 while keeping overall campaign counts
+        pr_branch = self.store.build_pr_markdown(scope="branch")
+        self.assertIn("fix(surah-4)", pr_branch["pr_title"])
+        self.assertIn("Surahs covered in this PR", pr_branch["markdown"])
+        self.assertIn("**1** previously merged + **1** in this PR", pr_branch["markdown"])
+
+    def test_pr_review_local_diff_and_inline_suggestion_export(self) -> None:
+        self.store.save_verse(4, 10, "ޓެސްޓް ޕީއާރު ބަދަލު")
+        mgr = PRReviewManager(self.cache_dir, self.store)
+        pr_data = mgr.load_local_branch_review()
+        self.assertEqual(pr_data["counts"]["total"], 1)
+        item = pr_data["items"][0]
+        self.assertEqual((item["surah"], item["ayah"]), (4, 10))
+        self.assertTrue(item["in_inshal_preset"])
+
+        mgr.save_verse_verdict(
+            review_key=pr_data["review_key"],
+            surah=4,
+            ayah=10,
+            verdict="changes_requested",
+            comment="Missing final clause from PDF",
+            suggestion="ރަނގަޅުކުރެވުނު ތަރުޖަމާ",
+        )
+        reloaded = mgr.load_local_branch_review()
+        self.assertEqual(reloaded["counts"]["changes_requested"], 1)
+        export = mgr.build_review_export(reloaded, summary_note="Checked Surah 4")
+        self.assertIn("```suggestion\n4|10|ރަނގަޅުކުރެވުނު ތަރުޖަމާ\n```", export["markdown"])
+        self.assertEqual(export["inline_comments_count"], 1)
+        self.assertEqual(export["gh_payload"]["comments"][0]["path"], "master_dv.divehi.txt")
+        self.assertEqual(export["gh_payload"]["comments"][0]["line"], item["line_number"])
+
+    def test_pr_ref_and_trailer_parsers(self) -> None:
+        self.assertEqual(parse_pr_reference("#61"), ("kudanai/Quran-Translation", 61))
+        self.assertEqual(
+            parse_pr_reference("https://github.com/kudanai/Quran-Translation/pull/62"),
+            ("kudanai/Quran-Translation", 62),
+        )
+        fr = parse_false_reports_from_log("False-Report: 3:191 (verified ok)\nFalse-Reports: 4:90, 5:12")
+        self.assertEqual(sorted(fr.keys()), ["3:191", "4:90", "5:12"])
 
 
 if __name__ == "__main__":

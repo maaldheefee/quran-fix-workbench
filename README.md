@@ -1,23 +1,29 @@
 # Quran Fix Workbench
 
-A local web proofreading workbench for reviewing and fixing Dhivehi Quran translation issues tracked in [`kudanai/Quran-Translation` PR #61](https://github.com/kudanai/Quran-Translation/pull/61) against the authoritative PDFs from [The President's Office of Maldives](https://presidency.gov.mv/quran/) and the marked issue list at [`inshal.dev`](https://inshal.dev/quran/marked/scanned_marked_verses.json).
+A local web browser, proofreading editor, and **PR review workspace** for maintaining the Dhivehi Quran translation in [`kudanai/Quran-Translation`](https://github.com/kudanai/Quran-Translation) against the authoritative PDFs from [The President's Office of Maldives](https://presidency.gov.mv/quran/).
 
-Instead of manually scrolling through multi-dozen-page PDFs to locate a single ayah and squinting across windows, the workbench automatically indexes the official Presidency PDFs, crops the exact ayah at high resolution, highlights likely Thaana differences, and writes fixes safely back into `master_dv.divehi.txt`.
+Instead of manually scrolling through multi-dozen-page PDFs to locate a single ayah and squinting across windows, the workbench automatically indexes all 114 Presidency PDFs, crops any ayah at high resolution, highlights likely Thaana differences, supports selectable review presets (including the 463-issue [`inshal.dev`](https://inshal.dev/quran/marked/scanned_marked_verses.json) campaign), tracks merged vs. branch fixes across split PRs, composes per-surah commits, and lets reviewers verify GitHub PRs verse-by-verse.
 
 ---
 
 ## Features
 
-- **Exact Ayah Cropping**: Automatically locates and crops any ayah from the official `presidency.gov.mv/quran/sura/{1..114}.pdf` files in **Translation** or **Arabic + Translation** modes — handling multi-page ayahs (e.g. `2:282`), page-boundary splits (e.g. `4:153`), combined PDF translation blocks (e.g. `4:150–151`), and Surah 1's inline paragraph layout.
-- **Interactive Full-Page PDF Navigator**: Switch to **Full Page** mode to step through pages (`[` / `]`) with clickable ayah bounding-box overlays and quick-jump chips.
-- **Suspect Thaana Diff Assist**: Compares `master_dv.divehi.txt` Thaana consonant skeletons against the PDF's Faruma text layer to flag likely mismatch tokens (and optionally tint suspect lines on the PDF crop), while tagging embedded Arabic words for visual inspection against the PDF image.
-- **Safe Editing for `master_dv.divehi.txt`**:
-  - Atomic writes (`temp file + os.replace`).
-  - Preserves UTF-8 **without BOM**, exact **CRLF (`\r\n`)** line endings, trailing Tanzil `#` comment lines, and the exact **6,247-row** invariant.
-  - Rejects embedded newlines and empty edits.
-  - Includes one-click inserts for `،`, `؟`, and the repo's exact `اللَّه` sequence (`\u0627\u0644\u0644\u0651\u064e\u0647`), plus paired-ayah sync for combined PDF translations.
-- **Dhivehi Webfonts**: Uses `Tharujamaanu` (default, built for mixed Thaana + vocalized Arabic) and `Faruma` (matching the Presidency PDF typeface) hosted at [`fonts.hassaanmv.com`](https://fonts.hassaanmv.com/LLMs.txt), switchable right in the editor toolbar.
-- **PR #61 Progress & Export**: Detects fixed verses via git merge-base diff (mirroring `scripts/inshal_progress.py`), tracks false reports, and exports PR-ready progress markdown, commit messages, and unified `.patch` files.
+- **Full Quran Browser + Selectable Queue Presets**:
+  - **Full Browser (All 114 Surahs)**: Browse all 6,236 ayahs with expandable per-surah ayah grids and instant full-text search in Dhivehi/Arabic across `master_dv.divehi.txt`.
+  - **Preset: `inshal.dev` Marked Fixes (463)**: Filter by `Remaining`, `This PR`, `Merged`, `False`, or `All`.
+  - **Preset: Custom Verse List**: Paste any verse list (`4:10, 4:17, 5:4-6` or JSON) for ad-hoc review sessions.
+- **Exact Ayah Cropping & Full-Page PDF Navigator**: Automatically crops any ayah in **Translation** or **Arabic + Translation** modes (handling multi-page ayahs like `2:282`, page-boundary splits like `4:153`, combined blocks like `4:150–151`, and Surah 1's inline layout), plus interactive **Full Page** browsing with clickable ayah overlays.
+- **Split-PR Campaign Tracking Across Merged PRs (Zero Extra Files in Repo)**:
+  - Uses the historical `dev` baseline commit SHA (`c103113b654668082e9fd7498a36a501c6f8188a`, pre-PR #61) to classify every `inshal.dev` issue as **Merged** (`baseline..dev`), **Fixed in This PR** (`dev..working_tree`), **False Report** (parsed from `False-Report:` git commit trailers and legacy notes across `baseline..HEAD`), or **Remaining**.
+  - **Per-Surah Commit & Split-PR Helper**: Composes Conventional Commit messages (`fix(surah-4): update translation for An-Nisa' (inshal.dev issues)`) with structured `False-Report:` trailers, safely commits `master_dv.divehi.txt` directly in repo mode, and generates scoped **This PR Only (Split PR)** or **Full Campaign** markdown.
+- **Dedicated PR Review Workspace**:
+  - Load any GitHub PR (`#61`, URL, or Open PRs picker) or your local git branch diff.
+  - Inspect each changed verse against its cropped Presidency PDF, word-level Base→Proposed diff, and automated Proposed-vs-PDF Thaana check.
+  - Mark verses **Approved** (`a`), **Request Change** (`c`) with comment + optional RTL ```` ```suggestion ```` replacement, or **Flag**.
+  - Export markdown review summaries or submit directly to GitHub (with inline line suggestions on `master_dv.divehi.txt`) via `gh`.
+- **Safe Editing & Dhivehi Webfonts**:
+  - Atomic writes preserving UTF-8 without BOM, CRLF (`\r\n`), trailing Tanzil `#` comments, and the exact 6,247-row count.
+  - Uses `Tharujamaanu` (default) and `Faruma` hosted at [`fonts.hassaanmv.com`](https://fonts.hassaanmv.com/LLMs.txt).
 
 ---
 
@@ -117,7 +123,8 @@ Then open **http://127.0.0.1:5177**.
 | `/` or `g` | Focus quick-jump input (e.g. `4:10`, `2:282`, `s19`) |
 | `1` / `2` / `3` | Switch view: Translation / Arabic + Translation / Full Page |
 | `[` / `]` | Previous / Next PDF page in Full Page view |
-| `f` | Mark or clear False Report on current verse |
+| `f` | Mark or clear False Report on current verse (Browse & Edit) |
+| `a` / `c` | Approve / Request Change on verse (PR Review mode) |
 | `?` | Open shortcuts reference |
 | `Esc` | Close modal or blur active input |
 
@@ -139,7 +146,8 @@ Then open **http://127.0.0.1:5177**.
 │   ├── surah_meta.py             # Metadata for all 114 surahs / 6,236 ayahs
 │   ├── pdf_indexer.py            # PDF downloader, ayah boundary indexer, Pillow cropper
 │   ├── diff_assist.py            # Thaana suspect-diff & word-level edit diff
-│   └── repo_store.py             # Safe CRLF master_dv writer, git progress & PR export
+│   ├── repo_store.py             # Safe CRLF writer, 3-way split-PR tracking, search, commits
+│   └── pr_review.py              # GitHub PR / local branch diffing, verdicts & gh submission
 ├── static/
 │   ├── index.html                # Workbench shell
 │   ├── styles.css                # Archival proofreading theme (Paper / Dusk, RTL)

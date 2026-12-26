@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="paper" data-layout="stacked">
+<html lang="en" data-theme="paper" data-layout="stacked" data-dv-font="tharujamaanu">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,8 +22,14 @@
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v18H6.5A2.5 2.5 0 0 1 4 18.5z"/>
           <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v18h5.5A2.5 2.5 0 0 0 20 18.5z"/>
         </svg>
-        <span class="brand-name">Quran Fix Workbench</span>
+        <span class="brand-name">Quran Workbench</span>
       </div>
+
+      <div class="segmented-group" role="tablist" aria-label="Workspace mode">
+        <button id="btnWorkspaceBrowse" class="seg-btn active" role="tab" aria-selected="true" type="button">Browse &amp; Edit</button>
+        <button id="btnWorkspaceReview" class="seg-btn" role="tab" aria-selected="false" type="button">PR Review</button>
+      </div>
+
       <form id="jumpForm" class="jump-form" role="search" autocomplete="off">
         <svg class="jump-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
         <input id="jumpInput" type="text" placeholder="Jump to 4:10" aria-label="Jump to surah and ayah (e.g. 4:10)" spellcheck="false">
@@ -32,9 +38,14 @@
     </div>
 
     <div class="topbar-right">
-      <button id="progressPill" class="progress-pill" type="button" title="Open PR progress summary">
+      <button id="progressPill" class="progress-pill" type="button" title="Open commit and split-PR summary">
         <span class="progress-bar-track" aria-hidden="true"><span id="progressBarFill" class="progress-bar-fill"></span></span>
         <span id="progressText" class="tabular">0/0 · 0.0%</span>
+      </button>
+
+      <button id="reviewProgressPill" class="progress-pill" type="button" hidden title="Export or submit PR review">
+        <span class="progress-bar-track" aria-hidden="true"><span id="reviewBarFill" class="progress-bar-fill"></span></span>
+        <span id="reviewProgressText" class="tabular">0/0 reviewed</span>
       </button>
 
       <div class="segmented-group" role="group" aria-label="Workspace layout">
@@ -43,14 +54,14 @@
       </div>
 
       <button id="btnTheme" class="icon-btn" type="button" title="Switch theme (Paper / Dusk)" aria-label="Switch theme">
-        <svg id="themeIconSun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
       </button>
 
-      <button id="btnExport" class="icon-btn" type="button" title="PR summary & patch export" aria-label="PR summary and patch export">
+      <button id="btnExport" class="icon-btn" type="button" title="Commit, Split-PR &amp; Export" aria-label="Commit, split PR and export">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
       </button>
 
-      <button id="btnSettings" class="icon-btn" type="button" title="Settings & PDF cache" aria-label="Settings and PDF cache">
+      <button id="btnSettings" class="icon-btn" type="button" title="Settings &amp; PDF cache" aria-label="Settings and PDF cache">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.26 1.3.73 1.77.47.47 1.11.73 1.77.73H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
 
@@ -61,22 +72,54 @@
   </header>
 
   <div class="workspace" id="workspace">
-    <aside class="sidebar" id="sidebar" aria-label="Issue queue and surah browser">
-      <div class="sidebar-head">
-        <div class="tab-bar" role="tablist">
-          <button id="tabMarked" class="tab-btn active" role="tab" aria-selected="true" type="button">Marked</button>
-          <button id="tabAll" class="tab-btn" role="tab" aria-selected="false" type="button">All Surahs</button>
-        </div>
+    <aside class="sidebar" id="sidebar" aria-label="Navigation and review queue">
+      <!-- Browse & Edit Sidebar Header -->
+      <div id="browseSidebarHead" class="sidebar-head">
+        <label class="preset-select-wrap">
+          <span class="sr-only">Queue preset</span>
+          <select id="presetSelect" class="preset-select" aria-label="Select queue preset">
+            <option value="all">Full Browser (All 114 Surahs)</option>
+            <option value="inshal">Preset: inshal.dev Fixes (463)</option>
+            <option value="custom">Preset: Custom Verse List</option>
+          </select>
+        </label>
 
-        <div id="filterRow" class="filter-row" role="group" aria-label="Filter marked issues">
+        <div id="filterRow" class="filter-row" role="group" aria-label="Filter marked issues" hidden>
           <button class="filter-pill active" data-filter="remaining" type="button">Remaining</button>
-          <button class="filter-pill" data-filter="fixed" type="button">Fixed</button>
+          <button class="filter-pill" data-filter="fixed" type="button">This PR</button>
+          <button class="filter-pill" data-filter="merged" type="button">Merged</button>
           <button class="filter-pill" data-filter="false_report" type="button">False</button>
           <button class="filter-pill" data-filter="all" type="button">All</button>
         </div>
 
+        <div id="customPresetBar" class="custom-preset-bar" hidden>
+          <textarea id="customListInput" rows="2" placeholder="Paste verses: 4:10, 4:17, 5:4-6 or JSON..." spellcheck="false"></textarea>
+          <button id="btnApplyCustomList" class="mini-btn active" type="button">Load List</button>
+        </div>
+
         <div class="sidebar-search">
-          <input id="sidebarSearch" type="search" placeholder="Filter surah number or name..." aria-label="Filter surahs" autocomplete="off">
+          <input id="sidebarSearch" type="search" placeholder="Search surah or Dhivehi/Arabic text..." aria-label="Filter surahs or search translation text" autocomplete="off">
+        </div>
+      </div>
+
+      <!-- PR Review Sidebar Header -->
+      <div id="reviewSidebarHead" class="sidebar-head" hidden>
+        <form id="prLoadForm" class="pr-load-form" autocomplete="off">
+          <input id="prRefInput" type="text" placeholder="PR #61 or GitHub PR URL" value="#61" aria-label="GitHub PR number or URL" spellcheck="false">
+          <button id="btnLoadPr" class="mini-btn active" type="submit">Load PR</button>
+        </form>
+        <div class="pr-source-row">
+          <button id="btnFetchOpenPrs" class="mini-btn" type="button">Open PRs</button>
+          <button id="btnLoadLocalPr" class="mini-btn" type="button">Local Branch Diff</button>
+        </div>
+        <div id="openPrList" class="open-pr-list" hidden></div>
+
+        <div id="reviewFilterRow" class="filter-row" role="group" aria-label="Filter PR changed verses">
+          <button class="filter-pill active" data-review-filter="pending" type="button">Pending</button>
+          <button class="filter-pill" data-review-filter="changes_requested" type="button">Changes</button>
+          <button class="filter-pill" data-review-filter="flagged" type="button">Flagged</button>
+          <button class="filter-pill" data-review-filter="approved" type="button">Approved</button>
+          <button class="filter-pill" data-review-filter="all" type="button">All</button>
         </div>
       </div>
 
@@ -99,7 +142,7 @@
       </div>
 
       <div class="stage-grid" id="stageGrid">
-        <!-- PDF Viewer Pane -->
+        <!-- Shared Authoritative PDF Viewer Pane -->
         <section class="pane pdf-pane" aria-label="Authoritative Presidency PDF viewer">
           <div class="pane-head">
             <div class="verse-title-group">
@@ -150,7 +193,7 @@
 
             <div class="zoom-controls" role="group" aria-label="Zoom">
               <button id="btnZoomOut" class="mini-btn" type="button" aria-label="Zoom out">&minus;</button>
-              <span id="zoomLabel" class="zoom-label tabular">100%</span>
+              <span id="zoomLabel" class="zoom-label tabular">Fit</span>
               <button id="btnZoomIn" class="mini-btn" type="button" aria-label="Zoom in">+</button>
               <button id="btnZoomFit" class="mini-btn active" type="button">Fit</button>
             </div>
@@ -165,8 +208,8 @@
           </div>
         </section>
 
-        <!-- Editor Pane -->
-        <section class="pane editor-pane" aria-label="Translation diff and editor">
+        <!-- Browse & Edit Pane -->
+        <section id="editorPane" class="pane editor-pane" aria-label="Translation diff and editor">
           <div class="diff-assist-bar">
             <div class="diff-assist-head">
               <button id="btnToggleDiffAssist" class="disclosure-btn" type="button" aria-expanded="true">
@@ -194,7 +237,7 @@
                   <span id="pairedSyncText">Also update paired ayah</span>
                 </label>
               </div>
-              <div class="quick-insert-bar" aria-label="Quick insert characters">
+              <div class="quick-insert-bar" aria-label="Quick insert characters and font">
                 <button class="insert-btn rtl-char" type="button" data-insert="،" title="Arabic comma (U+060C)">،</button>
                 <button class="insert-btn rtl-char" type="button" data-insert="؟" title="Arabic question mark (U+061F)">؟</button>
                 <button class="insert-btn rtl-char insert-allah" type="button" data-insert="اللَّه" title="Insert exact repo sequence for Allah">اللَّه</button>
@@ -254,6 +297,77 @@
             </div>
           </div>
         </section>
+
+        <!-- PR Review Pane -->
+        <section id="prReviewPane" class="pane review-pane" hidden aria-label="PR Review workspace">
+          <div id="prEmptyState" class="review-empty-state">
+            <p>Load a GitHub PR (e.g. <code>#61</code>) or your local git branch from the left sidebar to inspect every changed verse side-by-side against the official Presidency PDFs.</p>
+          </div>
+
+          <div id="prReviewContent" hidden>
+            <div class="review-pr-meta">
+              <div class="review-pr-meta-left">
+                <strong id="prMetaTitle">PR #61</strong>
+                <span id="prMetaBranches" class="muted tabular"></span>
+                <span id="prPresetBadge" class="pill pill-neutral" hidden>inshal.dev issue</span>
+              </div>
+              <div class="review-pr-meta-right">
+                <div class="segmented-group" role="group" aria-label="Dhivehi font">
+                  <button class="seg-btn active" data-dv-font="tharujamaanu" type="button">Tharujamaanu</button>
+                  <button class="seg-btn" data-dv-font="faruma" type="button">Faruma</button>
+                </div>
+                <a id="prGithubLink" class="link-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>View on GitHub</a>
+              </div>
+            </div>
+
+            <div class="review-diff-section">
+              <div class="review-block-label">PR Change (Base &rarr; Proposed)</div>
+              <div id="prWordDiffTokens" class="diff-tokens rtl-thaana" dir="rtl" lang="dv"></div>
+            </div>
+
+            <div class="review-diff-section">
+              <div class="review-block-label-row">
+                <span class="review-block-label">Proposed Text vs. Presidency PDF Check</span>
+                <span id="prPdfCheckSummary" class="diff-summary"></span>
+              </div>
+              <div id="prPdfCheckTokens" class="diff-tokens rtl-thaana" dir="rtl" lang="dv"></div>
+            </div>
+
+            <div class="review-verdict-card">
+              <div class="review-verdict-buttons" role="group" aria-label="Verse review verdict">
+                <button id="btnVerdictApprove" class="btn btn-primary-outline" type="button" title="Approve this verse (a)">Approve Verse</button>
+                <button id="btnVerdictChanges" class="btn btn-ghost" type="button" title="Request changes on this verse (c)">Request Change</button>
+                <button id="btnVerdictFlag" class="btn btn-ghost" type="button">Flag for Second Look</button>
+                <button id="btnVerdictReset" class="btn btn-ghost" type="button">Reset</button>
+              </div>
+
+              <div class="field-group">
+                <label for="prCommentInput" class="field-label">Reviewer note (optional)</label>
+                <input id="prCommentInput" class="text-input" type="text" placeholder="Explain what differs from the Presidency PDF...">
+              </div>
+
+              <details id="prSuggestionDetails" class="context-details">
+                <summary class="context-summary">Include suggested replacement line (GitHub <code>```suggestion</code>)</summary>
+                <div class="suggestion-editor-wrap">
+                  <textarea id="prSuggestionInput" class="verse-editor rtl-thaana" dir="rtl" lang="dv" rows="3" spellcheck="false" autocomplete="off" placeholder="Leave blank if no line replacement needed..."></textarea>
+                  <button id="btnFillSuggestion" class="mini-btn" type="button">Prefill from PR proposed text</button>
+                </div>
+              </details>
+
+              <div class="action-bar">
+                <div class="action-left">
+                  <button id="btnSaveVerdictNext" class="btn btn-primary" type="button">Save Verdict &amp; Next</button>
+                  <button id="btnOpenReviewSubmit" class="btn btn-ghost" type="button">Export / Submit Review</button>
+                </div>
+                <div class="action-right">
+                  <span id="reviewPosLabel" class="queue-pos tabular muted"></span>
+                  <button id="btnReviewPrev" class="btn btn-ghost" type="button" title="Previous changed verse (k)">&larr; Prev</button>
+                  <button id="btnReviewNext" class="btn btn-ghost" type="button" title="Next changed verse (j)">Next &rarr;</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
   </div>
@@ -269,12 +383,21 @@
     <div class="modal-body">
       <div class="field-group">
         <label for="repoPathInput" class="field-label">Local Quran-Translation repository path</label>
-        <p class="field-hint">Point to your local PR #61 checkout to save fixes straight into <code>master_dv.divehi.txt</code> with git branch tracking. Leave blank for Standalone Draft mode.</p>
+        <p class="field-hint">Point to your local checkout to save fixes directly into <code>master_dv.divehi.txt</code>, track merged vs branch fixes across split PRs, and commit per surah. Leave blank for Standalone Draft mode.</p>
         <div class="inline-field">
           <input id="repoPathInput" type="text" placeholder="/path/to/Quran-Translation">
           <button id="btnSaveRepoPath" class="btn btn-primary" type="button">Apply</button>
         </div>
         <div id="repoStatusInfo" class="info-box"></div>
+      </div>
+
+      <div class="field-group">
+        <label for="baselineShaInput" class="field-label">inshal.dev campaign baseline commit SHA</label>
+        <p class="field-hint">Commit on <code>dev</code> right before the first fix PR merged. Subsequent split PRs diff against this SHA to distinguish <em>Merged</em> vs <em>This PR</em> vs <em>Remaining</em> without extra ledger files.</p>
+        <div class="inline-field">
+          <input id="baselineShaInput" type="text" placeholder="c103113b654668082e9fd7498a36a501c6f8188a">
+          <button id="btnSaveBaselineSha" class="btn btn-ghost" type="button">Update SHA</button>
+        </div>
       </div>
 
       <div class="divider"></div>
@@ -292,30 +415,100 @@
     </div>
   </dialog>
 
-  <!-- PR Summary & Export Modal -->
+  <!-- Commit & Split-PR Export Modal -->
   <dialog id="exportDialog" class="modal modal-wide" aria-labelledby="exportTitle">
     <div class="modal-head">
-      <h2 id="exportTitle">PR #61 Summary &amp; Export</h2>
+      <h2 id="exportTitle">Commit, Split PR &amp; Export</h2>
+      <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="segmented-group" role="tablist" aria-label="Export sections">
+        <button id="tabExportCommit" class="seg-btn active" type="button">Per-Surah Commit</button>
+        <button id="tabExportPr" class="seg-btn" type="button">Split PR / Campaign Markdown</button>
+      </div>
+
+      <div id="exportCommitSection" class="modal-section">
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="commitSurahSelect" class="field-label">Scope commit message</label>
+            <span id="commitSourceLabel" class="field-hint"></span>
+          </div>
+          <select id="commitSurahSelect" class="preset-select"></select>
+          <div id="commitWarningBox" class="info-box warn-box" hidden></div>
+        </div>
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="exportCommit" class="field-label">Commit message (Conventional Commits + False-Report trailers)</label>
+            <button id="btnCopyCommit" class="mini-btn" type="button">Copy Message</button>
+          </div>
+          <textarea id="exportCommit" class="mono-area" rows="9"></textarea>
+        </div>
+        <div class="btn-row">
+          <button id="btnGitCommitDirect" class="btn btn-primary" type="button" disabled>Commit master_dv.divehi.txt</button>
+          <a id="btnDownloadPatch" class="btn btn-ghost" href="/api/export/patch?download=1" download="quran-fixes.patch">Download .patch</a>
+          <button id="btnCopyPatch" class="btn btn-ghost" type="button">Copy .patch</button>
+        </div>
+      </div>
+
+      <div id="exportPrSection" class="modal-section" hidden>
+        <div class="field-group">
+          <div class="field-label-row">
+            <span class="field-label">PR report scope</span>
+            <div class="segmented-group" role="group">
+              <button id="btnScopeBranch" class="seg-btn active" type="button">This PR Only (Split PR)</button>
+              <button id="btnScopeCampaign" class="seg-btn" type="button">Full Campaign (84 Surahs)</button>
+            </div>
+          </div>
+          <div class="inline-field">
+            <input id="exportPrTitle" type="text" readonly aria-label="Suggested PR title">
+            <button id="btnCopyPrTitle" class="mini-btn" type="button">Copy Title</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="exportMarkdown" class="field-label">PR description markdown</label>
+            <button id="btnCopyMarkdown" class="mini-btn" type="button">Copy Markdown</button>
+          </div>
+          <textarea id="exportMarkdown" class="mono-area" rows="11" readonly></textarea>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- PR Review Export & GitHub Submit Modal -->
+  <dialog id="reviewExportDialog" class="modal modal-wide" aria-labelledby="reviewExportTitle">
+    <div class="modal-head">
+      <h2 id="reviewExportTitle">Export &amp; Submit PR Review</h2>
       <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close">&times;</button>
     </div>
     <div class="modal-body">
       <div class="field-group">
-        <div class="field-label-row">
-          <label for="exportMarkdown" class="field-label">Progress markdown (PR description)</label>
-          <button id="btnCopyMarkdown" class="mini-btn" type="button">Copy Markdown</button>
-        </div>
-        <textarea id="exportMarkdown" class="mono-area" rows="10" readonly></textarea>
+        <label for="reviewSummaryNoteInput" class="field-label">Overall review summary note (optional)</label>
+        <input id="reviewSummaryNoteInput" class="text-input" type="text" placeholder="e.g. Verified Surah 4 changes against Presidency PDF.">
       </div>
       <div class="field-group">
         <div class="field-label-row">
-          <label for="exportCommit" class="field-label">Suggested commit message</label>
-          <button id="btnCopyCommit" class="mini-btn" type="button">Copy Commit Message</button>
+          <label for="reviewExportMarkdown" class="field-label">Review summary markdown</label>
+          <button id="btnCopyReviewMd" class="mini-btn" type="button">Copy Markdown</button>
         </div>
-        <textarea id="exportCommit" class="mono-area" rows="4" readonly></textarea>
+        <textarea id="reviewExportMarkdown" class="mono-area" rows="10" readonly></textarea>
       </div>
-      <div class="btn-row">
-        <a id="btnDownloadPatch" class="btn btn-primary" href="/api/export/patch?download=1" download="quran-fixes.patch">Download Unified .patch</a>
-        <button id="btnCopyPatch" class="btn btn-ghost" type="button">Copy .patch</button>
+      <div id="ghSubmitBox" class="field-group" hidden>
+        <div class="divider"></div>
+        <div class="field-label">Submit directly to GitHub via <code>gh</code> CLI</div>
+        <div class="btn-row">
+          <select id="ghReviewEvent" class="preset-select compact-select" aria-label="GitHub review event">
+            <option value="COMMENT">Comment only</option>
+            <option value="APPROVE">Approve PR</option>
+            <option value="REQUEST_CHANGES">Request changes</option>
+          </select>
+          <label class="checkbox-label">
+            <input id="chkIncludeInline" type="checkbox" checked>
+            <span id="inlineCommentsLabel">Post inline line comments &amp; suggestions</span>
+          </label>
+          <button id="btnSubmitGhReview" class="btn btn-primary" type="button">Post Review to GitHub</button>
+        </div>
+        <p id="ghSubmitStatus" class="field-hint"></p>
       </div>
     </div>
   </dialog>
@@ -328,13 +521,14 @@
     </div>
     <div class="modal-body">
       <dl class="shortcut-list">
-        <div><dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Save current verse fix</dd></div>
-        <div><dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Save fix and jump to next item in queue</dd></div>
-        <div><dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / Previous item in queue (when outside editor)</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Save current verse fix (Browse &amp; Edit)</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Save fix &amp; advance to next item</dd></div>
+        <div><dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / Previous item in active queue or PR review</dd></div>
         <div><dt><kbd>/</kbd> or <kbd>g</kbd></dt><dd>Focus quick-jump box (e.g. <code>4:10</code>)</dd></div>
         <div><dt><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></dt><dd>Translation / Arabic + Translation / Full Page view</dd></div>
         <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Previous / Next PDF page in Full Page view</dd></div>
-        <div><dt><kbd>f</kbd></dt><dd>Mark / unmark current verse as false report</dd></div>
+        <div><dt><kbd>f</kbd></dt><dd>Mark / clear false report (Browse &amp; Edit)</dd></div>
+        <div><dt><kbd>a</kbd> / <kbd>c</kbd></dt><dd>Approve / Request Change on verse (PR Review mode)</dd></div>
         <div><dt><kbd>?</kbd></dt><dd>Open this shortcuts guide</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Close modal or leave editor</dd></div>
       </dl>

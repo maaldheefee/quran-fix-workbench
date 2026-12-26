@@ -1,29 +1,42 @@
-/* Quran Fix Workbench — Frontend Controller */
+/* Quran Fix Workbench — Full Browser, Queue Presets, Split-PR Commits & PR Review Workspace */
 (() => {
   "use strict";
 
   const state = {
+    workspaceMode: localStorage.getItem("qfw_workspace_mode") || "browse", // "browse" | "review"
+    preset: localStorage.getItem("qfw_preset") || "inshal",                 // "all" | "inshal" | "custom"
+
     modeInfo: null,
     surahs: [],
     surahByNum: {},
     marked: null,
+    branchChangedSet: new Set(),
+    uncommittedSet: new Set(),
     cacheStatus: { cached_count: 0, total_surahs: 114 },
 
-    sidebarTab: "marked",      // "marked" | "all"
-    markedFilter: "remaining", // "remaining" | "fixed" | "false_report" | "all"
+    markedFilter: "remaining", // "remaining" | "fixed" | "merged" | "false_report" | "all"
     sidebarSearch: "",
+    searchResults: null,       // null or array from /api/search
     expandedSurahs: new Set(),
+    customQueue: [],           // [{surah, ayah}]
 
     currentSurah: 4,
     currentAyah: 10,
-    ayahData: null,            // response from /api/ayah/{s}/{a}
+    ayahData: null,
     savedText: "",
     baseText: "",
 
+    // PR Review state
+    prData: null,
+    prReviewFilter: "pending", // "pending" | "changes_requested" | "flagged" | "approved" | "all"
+    prCurrentItem: null,
+    prExportScope: "branch",   // "branch" | "campaign"
+
+    // Shared PDF viewer state
     pdfMode: "translation",    // "translation" | "both" | "full"
-    cropPad: "normal",         // "tight" | "normal" | "generous"
+    cropPad: "normal",
     diffOverlay: false,
-    zoomMode: "fit",           // "fit" | "pct"
+    zoomMode: "fit",
     zoomPct: 100,
     fullPageNum: 1,
     fullPageLayout: null,
@@ -35,7 +48,6 @@
     loadToken: 0,
   };
 
-  // DOM helpers
   const $ = (id) => document.getElementById(id);
 
   function el(tag, attrs = {}, children = []) {
@@ -55,7 +67,7 @@
   }
 
   let toastTimer = null;
-  function showToast(msg, duration = 2400) {
+  function showToast(msg, duration = 2600) {
     const t = $("toast");
     t.textContent = msg;
     t.hidden = false;
@@ -86,7 +98,7 @@
     return data;
   }
 
-  // Theme & layout
+  // Theme, layout, font, workspace mode
   function applyTheme(theme) {
     state.theme = theme;
     document.documentElement.dataset.theme = theme;
@@ -110,9 +122,93 @@
     });
   }
 
-  // Queue helpers
+  function setWorkspaceMode(mode) {
+    state.workspaceMode = mode === "review" ? "review" : "browse";
+    localStorage.setItem("qfw_workspace_mode", state.workspaceMode);
+    const isReview = state.workspaceMode === "review";
+
+    $("btnWorkspaceBrowse").classList.toggle("active", !isReview);
+    $("btnWorkspaceBrowse").setAttribute("aria-selected", !isReview ? "true" : "false");
+    $("btnWorkspaceReview").classList.toggle("active", isReview);
+    $("btnWorkspaceReview").setAttribute("aria-selected", isReview ? "true" : "false");
+
+    $("browseSidebarHead").hidden = isReview;
+    $("reviewSidebarHead").hidden = !isReview;
+    $("editorPane").hidden = isReview;
+    $("prReviewPane").hidden = !isReview;
+
+    $("progressPill").hidden = isReview;
+    $("reviewProgressPill").hidden = !isReview;
+
+    renderSidebar();
+    if (isReview) {
+      renderPrReviewProgress();
+      if (state.prCurrentItem) {
+        selectPrReviewItem(state.prCurrentItem);
+      }
+    } else if (state.ayahData) {
+      renderVerseHeaderAndEditor(state.ayahData);
+      renderPdfView();
+    }
+  }
+
+  function setPreset(preset) {
+    state.preset = ["all", "inshal", "custom"].includes(preset) ? preset : "all";
+    localStorage.setItem("qfw_preset", state.preset);
+    $("presetSelect").value = state.preset;
+    $("filterRow").hidden = state.preset !== "inshal";
+    $("customPresetBar").hidden = state.preset !== "custom";
+    renderProgress();
+    renderSidebar();
+  }
+
+  // Custom verse list parser (supports "4:10, 4:17, 5:4-6" or JSON [{surah, ayahs}])
+  function parseCustomVerseList(raw) {
+    const text = (raw || "").trim();
+    if (!text) return [];
+    const seen = new Set();
+    const out = [];
+    const add = (s, a) => {
+      const meta = state.surahByNum[s];
+      if (!meta || a < 1 || a > meta.ayah_count) return;
+      const key = `${s}:${a}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ surah: s, ayah: a });
+      }
+    };
+    if (text.startsWith("[") || text.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(text);
+        const arr = Array.isArray(parsed) ? parsed : (parsed.surahs || []);
+        for (const entry of arr) {
+          if (entry && entry.surah && Array.isArray(entry.ayahs)) {
+            for (const a of entry.ayahs) add(Number(entry.surah), Number(a));
+          } else if (entry && entry.surah && entry.ayah) {
+            add(Number(entry.surah), Number(entry.ayah));
+          }
+        }
+        return out;
+      } catch {
+        // fall through to regex parsing
+      }
+    }
+    const re = /(\d{1,3})\s*[:./-]\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const s = Number(m[1]);
+      const a1 = Number(m[2]);
+      const a2 = m[3] ? Number(m[3]) : a1;
+      const lo = Math.min(a1, a2);
+      const hi = Math.max(a1, a2);
+      for (let a = lo; a <= hi; a++) add(s, a);
+    }
+    return out;
+  }
+
+  // Queue helpers (Browse & Edit)
   function getActiveQueue() {
-    if (state.sidebarTab === "marked" && state.marked) {
+    if (state.preset === "inshal" && state.marked) {
       const items = [];
       for (const sEntry of state.marked.surahs) {
         for (const aEntry of sEntry.ayahs) {
@@ -123,7 +219,9 @@
       }
       return items;
     }
-    // In All Surahs mode, step sequentially through current surah
+    if (state.preset === "custom") {
+      return state.customQueue;
+    }
     const meta = state.surahByNum[state.currentSurah];
     if (!meta) return [];
     return Array.from({ length: meta.ayah_count }, (_, i) => ({
@@ -139,10 +237,8 @@
     const idx = queue.findIndex((it) => it.surah === state.currentSurah && it.ayah === state.currentAyah);
     if (idx >= 0) {
       const target = idx + delta;
-      if (target >= 0 && target < queue.length) return queue[target];
-      return null;
+      return target >= 0 && target < queue.length ? queue[target] : null;
     }
-    // Current verse not in active filter — pick first item when stepping forward
     return delta > 0 ? queue[0] : queue[queue.length - 1];
   }
 
@@ -157,9 +253,33 @@
   // Progress & mode UI
   function renderProgress() {
     if (!state.marked) return;
-    const { fixed, total, percent } = state.marked;
-    $("progressBarFill").style.width = `${Math.min(100, Math.max(0, percent))}%`;
-    $("progressText").textContent = `${fixed}/${total} · ${percent.toFixed(1)}%`;
+    if (state.preset === "inshal") {
+      const { fixed, total, percent } = state.marked;
+      $("progressBarFill").style.width = `${Math.min(100, Math.max(0, percent))}%`;
+      $("progressText").textContent = `${fixed}/${total} · ${percent.toFixed(1)}%`;
+    } else {
+      const uncom = state.uncommittedSet.size;
+      const br = state.branchChangedSet.size;
+      $("progressBarFill").style.width = br ? "100%" : "0%";
+      $("progressText").textContent = uncom
+        ? `${uncom} uncommitted · Commit`
+        : br
+          ? `${br} edited in branch`
+          : "Commit / PR";
+    }
+  }
+
+  function renderPrReviewProgress() {
+    if (!state.prData) {
+      $("reviewBarFill").style.width = "0%";
+      $("reviewProgressText").textContent = "No PR loaded";
+      return;
+    }
+    const c = state.prData.counts;
+    const done = c.total - c.pending;
+    const pct = c.total ? (done / c.total) * 100 : 0;
+    $("reviewBarFill").style.width = `${pct}%`;
+    $("reviewProgressText").textContent = `${done}/${c.total} reviewed (${c.approved} ok)`;
   }
 
   function renderModeInfo() {
@@ -178,14 +298,53 @@
 
   // Sidebar rendering
   function renderSidebar() {
+    if (state.workspaceMode === "review") {
+      renderReviewSidebar();
+      return;
+    }
     const container = $("sidebarList");
     container.textContent = "";
     const q = state.sidebarSearch.trim().toLowerCase();
 
-    if (state.sidebarTab === "marked") {
-      $("filterRow").hidden = false;
-      if (!state.marked) return;
+    // If user typed full-text search results in Full Browser mode
+    if (state.preset === "all" && state.searchResults !== null) {
+      if (!state.searchResults.length) {
+        container.append(el("div", { class: "sidebar-empty", text: `No verses found for "${state.sidebarSearch}".` }));
+        return;
+      }
+      container.append(
+        el("div", {
+          class: "sidebar-empty",
+          text: `${state.searchResults.length} verse match(es)`,
+          style: "padding:6px 8px;text-align:left;",
+        })
+      );
+      for (const hit of state.searchResults) {
+        const meta = state.surahByNum[hit.surah];
+        container.append(
+          el(
+            "button",
+            {
+              type: "button",
+              class: "search-result-btn",
+              onclick: () => loadAyah(hit.surah, hit.ayah),
+            },
+            [
+              el("strong", {
+                class: "tabular",
+                text: `${hit.surah}:${hit.ayah} · ${meta ? meta.english_name : ""}`,
+                style: "font-size:0.76rem;",
+              }),
+              el("span", { class: "search-result-text rtl-thaana", dir: "rtl", lang: "dv", text: hit.text }),
+            ]
+          )
+        );
+      }
+      return;
+    }
 
+    if (state.preset === "inshal") {
+      if (!state.marked) return;
       let shownCount = 0;
       for (const sEntry of state.marked.surahs) {
         const meta = state.surahByNum[sEntry.surah];
@@ -218,10 +377,7 @@
               el("span", { class: "surah-num tabular", text: String(meta.number) }),
               el("span", { text: meta.english_name }),
             ]),
-            el("span", {
-              class: "surah-count tabular",
-              text: `${sEntry.fixed}/${sEntry.total}`,
-            }),
+            el("span", { class: "surah-count tabular", text: `${sEntry.fixed}/${sEntry.total}` }),
           ]
         );
 
@@ -265,42 +421,357 @@
           ])
         );
       }
+    } else if (state.preset === "custom") {
+      if (!state.customQueue.length) {
+        container.append(
+          el("div", {
+            class: "sidebar-empty",
+            text: "Paste a list of verses above (e.g. 4:10, 4:17, 5:4-6) and click Load List.",
+          })
+        );
+      } else {
+        const grouped = new Map();
+        for (const it of state.customQueue) {
+          if (!grouped.has(it.surah)) grouped.set(it.surah, []);
+          grouped.get(it.surah).push(it.ayah);
+        }
+        for (const [sNum, ayahs] of grouped.entries()) {
+          const meta = state.surahByNum[sNum];
+          const grid = el(
+            "div",
+            { class: "ayah-chip-grid" },
+            ayahs.map((a) => {
+              const vid = `${sNum}:${a}`;
+              const isCurrent = sNum === state.currentSurah && a === state.currentAyah;
+              const isMod = state.branchChangedSet.has(vid);
+              return el("button", {
+                type: "button",
+                class: `ayah-chip${isMod ? " status-fixed" : ""}${isCurrent ? " current" : ""}`,
+                text: String(a),
+                onclick: () => loadAyah(sNum, a),
+              });
+            })
+          );
+          container.append(
+            el("div", { class: "surah-group" }, [
+              el("div", { class: "surah-group-header active-surah" }, [
+                el("span", { class: "surah-group-title" }, [
+                  el("span", { class: "surah-num tabular", text: String(sNum) }),
+                  el("span", { text: meta ? meta.english_name : `Surah ${sNum}` }),
+                ]),
+                el("span", { class: "surah-count tabular", text: `${ayahs.length}` }),
+              ]),
+              grid,
+            ])
+          );
+        }
+      }
     } else {
-      $("filterRow").hidden = true;
+      // Full 114-surah browser with expandable ayah grids
       for (const meta of state.surahs) {
         if (q) {
           const hay = `${meta.number} ${meta.english_name} ${meta.arabic_name}`.toLowerCase();
           if (!hay.includes(q)) continue;
         }
-        const isCurrent = meta.number === state.currentSurah;
-        container.append(
-          el(
-            "button",
-            {
-              type: "button",
-              class: `surah-row-btn${isCurrent ? " current" : ""}`,
-              onclick: () => loadAyah(meta.number, 1),
+        const isExpanded = state.expandedSurahs.has(meta.number) || meta.number === state.currentSurah;
+        const header = el(
+          "button",
+          {
+            type: "button",
+            class: `surah-group-header${meta.number === state.currentSurah ? " active-surah" : ""}`,
+            "aria-expanded": isExpanded ? "true" : "false",
+            onclick: () => {
+              if (state.expandedSurahs.has(meta.number)) state.expandedSurahs.delete(meta.number);
+              else state.expandedSurahs.add(meta.number);
+              renderSidebar();
             },
-            [
-              el("span", { class: "surah-group-title" }, [
-                el("span", { class: "surah-num tabular", text: String(meta.number) }),
-                el("span", { text: meta.english_name }),
-              ]),
-              el("span", { class: "surah-group-title" }, [
-                meta.cached ? el("span", { class: "cache-dot", title: "PDF cached locally" }) : null,
-                el("span", { class: "surah-count tabular", text: `${meta.ayah_count}` }),
-              ]),
-            ]
-          )
+          },
+          [
+            el("span", { class: "surah-group-title" }, [
+              el("span", { class: "surah-num tabular", text: String(meta.number) }),
+              el("span", { text: meta.english_name }),
+            ]),
+            el("span", { class: "surah-group-title" }, [
+              meta.cached ? el("span", { class: "cache-dot", title: "PDF cached locally" }) : null,
+              el("span", { class: "surah-count tabular", text: `${meta.ayah_count}` }),
+            ]),
+          ]
         );
+        const children = [header];
+        if (isExpanded) {
+          const chips = [];
+          for (let a = 1; a <= meta.ayah_count; a++) {
+            const vid = `${meta.number}:${a}`;
+            const isCurrent = meta.number === state.currentSurah && a === state.currentAyah;
+            const isMod = state.branchChangedSet.has(vid);
+            chips.push(
+              el("button", {
+                type: "button",
+                class: `ayah-chip${isMod ? " status-fixed" : ""}${isCurrent ? " current" : ""}`,
+                text: String(a),
+                onclick: () => loadAyah(meta.number, a),
+              })
+            );
+          }
+          children.push(el("div", { class: "ayah-chip-grid" }, chips));
+        }
+        container.append(el("div", { class: "surah-group" }, children));
       }
     }
     updateQueuePosition();
   }
 
+  // PR Review Sidebar & Flow
+  function getFilteredPrItems() {
+    if (!state.prData) return [];
+    return state.prData.items.filter(
+      (it) => state.prReviewFilter === "all" || it.verdict === state.prReviewFilter
+    );
+  }
+
+  function renderReviewSidebar() {
+    const container = $("sidebarList");
+    container.textContent = "";
+    if (!state.prData) {
+      container.append(
+        el("div", {
+          class: "sidebar-empty",
+          text: "Enter a PR number (e.g. #61), click Open PRs, or review your Local Branch Diff.",
+        })
+      );
+      return;
+    }
+    const items = getFilteredPrItems();
+    if (!items.length) {
+      container.append(
+        el("div", { class: "sidebar-empty" }, [
+          el("p", { text: "No changed verses match this review filter." }),
+          el("button", {
+            type: "button",
+            class: "mini-btn",
+            text: "Show all changed verses",
+            onclick: () => {
+              state.prReviewFilter = "all";
+              syncReviewFilterPills();
+              renderReviewSidebar();
+            },
+          }),
+        ])
+      );
+      return;
+    }
+
+    const bySurah = new Map();
+    for (const it of items) {
+      if (!bySurah.has(it.surah)) bySurah.set(it.surah, []);
+      bySurah.get(it.surah).push(it);
+    }
+
+    for (const [sNum, sItems] of bySurah.entries()) {
+      const meta = state.surahByNum[sNum];
+      const grid = el(
+        "div",
+        { class: "ayah-chip-grid" },
+        sItems.map((it) => {
+          const isCur = state.prCurrentItem && state.prCurrentItem.surah === it.surah && state.prCurrentItem.ayah === it.ayah;
+          return el("button", {
+            type: "button",
+            class: `ayah-chip status-${it.verdict}${isCur ? " current" : ""}`,
+            text: String(it.ayah),
+            title: `${it.surah}:${it.ayah} (${it.verdict})`,
+            onclick: () => selectPrReviewItem(it),
+          });
+        })
+      );
+      container.append(
+        el("div", { class: "surah-group" }, [
+          el("div", { class: "surah-group-header active-surah" }, [
+            el("span", { class: "surah-group-title" }, [
+              el("span", { class: "surah-num tabular", text: String(sNum) }),
+              el("span", { text: meta ? meta.english_name : `Surah ${sNum}` }),
+            ]),
+            el("span", { class: "surah-count tabular", text: `${sItems.length}` }),
+          ]),
+          grid,
+        ])
+      );
+    }
+    updatePrReviewPosition();
+  }
+
+  function updatePrReviewPosition() {
+    const list = getFilteredPrItems();
+    const cur = state.prCurrentItem;
+    const idx = cur ? list.findIndex((it) => it.surah === cur.surah && it.ayah === cur.ayah) : -1;
+    $("reviewPosLabel").textContent = idx >= 0 ? `${idx + 1} of ${list.length}` : `${list.length} shown`;
+    $("btnReviewPrev").disabled = idx <= 0 && !(idx < 0 && list.length);
+    $("btnReviewNext").disabled = (idx >= 0 && idx >= list.length - 1) || !list.length;
+  }
+
+  function stepPrReview(delta) {
+    const list = getFilteredPrItems();
+    if (!list.length) return;
+    const cur = state.prCurrentItem;
+    const idx = cur ? list.findIndex((it) => it.surah === cur.surah && it.ayah === cur.ayah) : -1;
+    if (idx < 0) {
+      selectPrReviewItem(delta > 0 ? list[0] : list[list.length - 1]);
+      return;
+    }
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < list.length) {
+      selectPrReviewItem(list[nextIdx]);
+    }
+  }
+
+  async function loadPrForReview(payload) {
+    hideError();
+    $("prEmptyState").hidden = false;
+    $("prReviewContent").hidden = true;
+    $("prEmptyState").textContent = "Loading PR diff from master_dv.divehi.txt...";
+    try {
+      const res = await apiFetch("/api/pr-review/load", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      state.prData = res.pr;
+      state.prCurrentItem = null;
+      $("openPrList").hidden = true;
+      renderPrReviewProgress();
+      if (!state.prData.items.length) {
+        $("prEmptyState").textContent = "No changes to master_dv.divehi.txt found in this PR / branch.";
+        renderReviewSidebar();
+        return;
+      }
+      const list = getFilteredPrItems();
+      const first = list[0] || state.prData.items[0];
+      if (!list.length) {
+        state.prReviewFilter = "all";
+        syncReviewFilterPills();
+      }
+      renderReviewSidebar();
+      await selectPrReviewItem(first);
+      showToast(`Loaded ${state.prData.counts.total} changed verse(s)`);
+    } catch (err) {
+      $("prEmptyState").textContent = `Could not load PR: ${err.message}`;
+      showError(err.message);
+    }
+  }
+
+  async function selectPrReviewItem(item) {
+    if (!item || !state.prData) return;
+    state.prCurrentItem = item;
+    $("prEmptyState").hidden = true;
+    $("prReviewContent").hidden = false;
+
+    $("prMetaTitle").textContent = state.prData.pr_number
+      ? `PR #${state.prData.pr_number} · ${state.prData.title}`
+      : state.prData.title;
+    $("prMetaBranches").textContent = `${state.prData.base_ref} ← ${state.prData.head_ref}`;
+    if (state.prData.html_url) {
+      $("prGithubLink").href = state.prData.html_url;
+      $("prGithubLink").hidden = false;
+    } else {
+      $("prGithubLink").hidden = true;
+    }
+    $("prPresetBadge").hidden = false;
+    $("prPresetBadge").textContent = item.in_inshal_preset ? "inshal.dev issue" : "Unreported fix";
+    $("prPresetBadge").className = `pill ${item.in_inshal_preset ? "pill-emerald" : "pill-neutral"}`;
+
+    // Render word diff
+    const wdBox = $("prWordDiffTokens");
+    wdBox.textContent = "";
+    item.word_diff.forEach((op, idx) => {
+      if (idx > 0) wdBox.append(document.createTextNode(" "));
+      if (op.op === "delete") wdBox.append(el("span", { class: "tok-del", text: op.text }));
+      else if (op.op === "insert") wdBox.append(el("span", { class: "tok-ins", text: op.text }));
+      else wdBox.append(document.createTextNode(op.text));
+    });
+
+    // Verdict UI
+    syncVerdictButtons(item.verdict);
+    $("prCommentInput").value = item.comment || "";
+    $("prSuggestionInput").value = item.suggestion || "";
+    $("prSuggestionDetails").open = Boolean(item.suggestion);
+
+    renderReviewSidebar();
+
+    // Load PDF crop + run Proposed-vs-PDF Thaana check
+    await loadAyah(item.surah, item.ayah, { skipDirtyCheck: true, forReview: true });
+    $("prPdfCheckSummary").textContent = "Checking proposed text against PDF...";
+    $("prPdfCheckTokens").textContent = "";
+    try {
+      const chk = await apiFetch(`/api/diff-check/${item.surah}/${item.ayah}`, {
+        method: "POST",
+        body: JSON.stringify({ text: item.head_text }),
+      });
+      renderTokensInto($("prPdfCheckTokens"), chk.diff_assist.master_tokens);
+      $("prPdfCheckSummary").textContent = chk.diff_assist.summary;
+    } catch (err) {
+      $("prPdfCheckSummary").textContent = `Check unavailable: ${err.message}`;
+    }
+  }
+
+  function syncVerdictButtons(verdict) {
+    $("btnVerdictApprove").className = `btn btn-primary-outline${verdict === "approved" ? " verdict-active-approved" : ""}`;
+    $("btnVerdictChanges").className = `btn btn-ghost${verdict === "changes_requested" ? " verdict-active-changes_requested" : ""}`;
+    $("btnVerdictFlag").className = `btn btn-ghost${verdict === "flagged" ? " verdict-active-flagged" : ""}`;
+  }
+
+  async function savePrVerdict(verdict, advance = false) {
+    if (!state.prData || !state.prCurrentItem) return;
+    const item = state.prCurrentItem;
+    const comment = $("prCommentInput").value;
+    const suggestion = $("prSuggestionInput").value;
+    if (/[\r\n]/.test(suggestion)) {
+      showError("Suggested replacement must be a single line.");
+      return;
+    }
+    try {
+      await apiFetch("/api/pr-review/verdict", {
+        method: "POST",
+        body: JSON.stringify({
+          review_key: state.prData.review_key,
+          surah: item.surah,
+          ayah: item.ayah,
+          verdict,
+          comment,
+          suggestion,
+        }),
+      });
+      const oldVerdict = item.verdict;
+      item.verdict = verdict;
+      item.comment = comment.trim();
+      item.suggestion = suggestion.trim();
+      if (oldVerdict !== verdict) {
+        if (state.prData.counts[oldVerdict] !== undefined) state.prData.counts[oldVerdict]--;
+        if (state.prData.counts[verdict] !== undefined) state.prData.counts[verdict]++;
+      }
+      syncVerdictButtons(verdict);
+      renderPrReviewProgress();
+      showToast(`${item.surah}:${item.ayah} → ${verdict.replace("_", " ")}`);
+      if (advance) {
+        const list = getFilteredPrItems();
+        const next = list.find((x) => !(x.surah === item.surah && x.ayah === item.ayah));
+        renderReviewSidebar();
+        if (next) await selectPrReviewItem(next);
+      } else {
+        renderReviewSidebar();
+      }
+    } catch (err) {
+      showError(`Could not save verdict: ${err.message}`);
+    }
+  }
+
+  // Filter / mode UI sync
   function syncFilterPills() {
-    document.querySelectorAll(".filter-pill").forEach((btn) => {
+    document.querySelectorAll("#filterRow .filter-pill").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.filter === state.markedFilter);
+    });
+  }
+
+  function syncReviewFilterPills() {
+    document.querySelectorAll("#reviewFilterRow .filter-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.reviewFilter === state.prReviewFilter);
     });
   }
 
@@ -343,7 +814,7 @@
 
   // Dirty guard
   function isEditorDirty() {
-    if (!state.ayahData) return false;
+    if (state.workspaceMode !== "browse" || !state.ayahData) return false;
     return $("verseEditor").value.trim() !== state.savedText.trim();
   }
 
@@ -353,7 +824,19 @@
     renderLiveEditDiff();
   }
 
-  // Diff rendering
+  function renderTokensInto(target, tokens) {
+    target.textContent = "";
+    for (const tok of tokens || []) {
+      if (tok.kind === "diff") {
+        target.append(el("span", { class: "tok-diff", text: tok.text }));
+      } else if (tok.kind === "arabic") {
+        target.append(el("span", { class: "tok-arabic", lang: "ar", dir: "rtl", text: tok.text }));
+      } else {
+        target.append(document.createTextNode(tok.text));
+      }
+    }
+  }
+
   function renderDiffAssist(diffInfo) {
     const summaryEl = $("diffSummary");
     const tokensEl = $("diffTokens");
@@ -363,16 +846,7 @@
       return;
     }
     summaryEl.textContent = diffInfo.summary || "";
-    const tokens = diffInfo.master_tokens || [];
-    for (const tok of tokens) {
-      if (tok.kind === "diff") {
-        tokensEl.append(el("span", { class: "tok-diff", text: tok.text }));
-      } else if (tok.kind === "arabic") {
-        tokensEl.append(el("span", { class: "tok-arabic", lang: "ar", dir: "rtl", text: tok.text }));
-      } else {
-        tokensEl.append(document.createTextNode(tok.text));
-      }
-    }
+    renderTokensInto(tokensEl, diffInfo.master_tokens);
   }
 
   function renderLiveEditDiff() {
@@ -386,7 +860,6 @@
     }
     box.hidden = false;
     target.textContent = "";
-    // Quick client-side word diff (matches server word diff visually)
     const a = base.split(/\s+/).filter(Boolean);
     const b = current.split(/\s+/).filter(Boolean);
     const ops = computeWordDiffClient(a, b);
@@ -398,7 +871,6 @@
     });
   }
 
-  // Simple LCS-based word diff for live client preview
   function computeWordDiffClient(a, b) {
     const n = a.length;
     const m = b.length;
@@ -577,8 +1049,8 @@
     }
   }
 
-  // Prefetch next item in queue for snappy transitions
   function prefetchNext() {
+    if (state.workspaceMode !== "browse") return;
     const next = getAdjacentQueueItem(1);
     if (!next) return;
     fetch(`/api/ayah/${next.surah}/${next.ayah}?pad=${state.cropPad}&dpi=220`).catch(() => {});
@@ -586,7 +1058,6 @@
     preImg.src = `/api/crop/${next.surah}/${next.ayah}/0?mode=${state.pdfMode === "both" ? "both" : "translation"}&pad=${state.cropPad}&dpi=220`;
   }
 
-  // Load a verse
   async function loadAyah(surah, ayah, opts = {}) {
     if (!opts.skipDirtyCheck && isEditorDirty()) {
       const ok = window.confirm("You have unsaved edits for this verse. Discard them and continue?");
@@ -617,7 +1088,6 @@
       state.baseText = data.verse.base_text;
       state.fullPageNum = data.pdf.pages[0] || 1;
 
-      // Mark surah cached locally if it just finished downloading
       if (state.surahByNum[surah] && !state.surahByNum[surah].cached) {
         state.surahByNum[surah].cached = true;
         state.cacheStatus.cached_count = state.surahs.filter((s) => s.cached).length;
@@ -627,8 +1097,10 @@
       renderVerseHeaderAndEditor(data);
       renderDiffAssist(data.diff_assist);
       renderPdfView();
-      renderSidebar();
-      prefetchNext();
+      if (!opts.forReview) {
+        renderSidebar();
+        prefetchNext();
+      }
     } catch (err) {
       if (token !== state.loadToken) return;
       $("pdfContent").textContent = "";
@@ -641,7 +1113,6 @@
     $("verseTitle").textContent = `Surah ${verse.surah}:${verse.ayah}`;
     $("surahSubtitle").textContent = `${surah_meta.english_name} · ${surah_meta.arabic_name}`;
 
-    // Combined badge & paired sync checkbox
     if (pdf.combined_ayahs && pdf.combined_ayahs.length > 1) {
       const lo = pdf.combined_ayahs[0];
       const hi = pdf.combined_ayahs[pdf.combined_ayahs.length - 1];
@@ -660,9 +1131,18 @@
 
     const sb = $("statusBadge");
     sb.className = "pill";
-    if (verse.status === "fixed") {
-      sb.textContent = "Fixed";
+    if (state.workspaceMode === "review" && state.prCurrentItem) {
+      const v = state.prCurrentItem.verdict;
+      if (v === "approved") { sb.textContent = "Approved"; sb.classList.add("pill-emerald"); }
+      else if (v === "changes_requested") { sb.textContent = "Changes Requested"; sb.classList.add("pill-warn"); }
+      else if (v === "flagged") { sb.textContent = "Flagged"; sb.classList.add("pill-amber"); }
+      else { sb.textContent = "Pending Review"; sb.classList.add("pill-neutral"); }
+    } else if (verse.status === "fixed") {
+      sb.textContent = "Fixed (This PR)";
       sb.classList.add("pill-emerald");
+    } else if (verse.status === "merged") {
+      sb.textContent = "Fixed (Merged)";
+      sb.classList.add("pill-neutral");
     } else if (verse.status === "false_report") {
       sb.textContent = "False Report";
       sb.classList.add("pill-amber");
@@ -687,7 +1167,7 @@
 
   // Save / Revert / False report
   async function saveCurrent(advance = false) {
-    if (!state.ayahData) return;
+    if (!state.ayahData || state.workspaceMode !== "browse") return;
     const text = $("verseEditor").value;
     if (/[\r\n]/.test(text)) {
       showError("Verse text must be a single line with no line breaks.");
@@ -709,6 +1189,8 @@
         body: JSON.stringify({ text, apply_to_paired: applyPaired }),
       });
       state.marked = res.marked;
+      state.branchChangedSet = new Set(res.branch_changed_verses || []);
+      state.uncommittedSet = new Set(res.uncommitted_verses || []);
       state.ayahData.verse = res.verse;
       state.ayahData.diff_assist = res.diff_assist;
       state.savedText = res.verse.current_text;
@@ -747,6 +1229,8 @@
         body: JSON.stringify({ apply_to_paired: applyPaired }),
       });
       state.marked = res.marked;
+      state.branchChangedSet = new Set(res.branch_changed_verses || []);
+      state.uncommittedSet = new Set(res.uncommitted_verses || []);
       state.ayahData.verse = res.verse;
       state.savedText = res.verse.current_text;
       state.baseText = res.verse.base_text;
@@ -810,14 +1294,17 @@
     return null;
   }
 
-  // Modals
+  // Modals: Settings, Commit & Split-PR, PR Review Export/Submit
   function renderRepoStatusBox() {
     if (!state.modeInfo) return;
     const box = $("repoStatusInfo");
     if (state.modeInfo.mode === "repo") {
       const g = state.modeInfo.git || {};
+      const baseNote = g.baseline_available
+        ? ` · baseline ${(g.baseline_sha || "").slice(0, 8)} OK`
+        : " · baseline SHA not in history (shallow clone?)";
       box.textContent = `Connected repo: ${state.modeInfo.repo_path}` +
-        (g.is_git ? ` · branch: ${g.branch || "?"} · merge-base: ${g.merge_base_name || "none"}` : " (not a git repository)");
+        (g.is_git ? ` · branch: ${g.branch || "?"} · merge-base: ${g.merge_base_name || "none"}${baseNote}` : " (not a git repo)");
     } else {
       box.textContent = `Standalone Draft mode · edits write to ${state.modeInfo.write_path}`;
     }
@@ -825,29 +1312,166 @@
 
   async function openSettingsModal() {
     $("repoPathInput").value = (state.modeInfo && state.modeInfo.repo_path) || "";
+    $("baselineShaInput").value = (state.modeInfo && state.modeInfo.baseline_sha) || "";
     $("cacheActionStatus").textContent = `${state.cacheStatus.cached_count}/${state.cacheStatus.total_surahs} surah PDFs cached locally.`;
     renderRepoStatusBox();
     $("settingsDialog").showModal();
   }
 
-  async function openExportModal() {
-    $("exportMarkdown").value = "Loading...";
-    $("exportCommit").value = "";
-    $("exportDialog").showModal();
+  async function loadCommitPreview(surahVal = "") {
+    const presetParam = state.preset === "inshal" ? "inshal" : "general";
+    const qs = new URLSearchParams({ preset: presetParam });
+    if (surahVal) qs.set("surah", surahVal);
     try {
-      const res = await apiFetch("/api/export/pr-summary");
-      $("exportMarkdown").value = res.markdown;
+      const res = await apiFetch(`/api/git/commit-preview?${qs.toString()}`);
+      const sel = $("commitSurahSelect");
+      const prevSelected = surahVal;
+      sel.textContent = "";
+      sel.append(el("option", { value: "", text: `All modified surahs (${res.surahs.length})` }));
+      for (const s of res.surahs) {
+        sel.append(
+          el("option", {
+            value: String(s.surah),
+            text: `Surah ${s.surah} · ${s.english_name} (${s.edited_ayahs.length} edited${s.false_reports.length ? `, ${s.false_reports.length} false` : ""})`,
+          })
+        );
+      }
+      sel.value = prevSelected;
+      $("commitSourceLabel").textContent = res.source_kind === "working_tree"
+        ? "Based on uncommitted changes"
+        : "Working tree clean (showing branch commits)";
       $("exportCommit").value = res.commit_message;
+      $("btnGitCommitDirect").disabled = !res.can_commit_directly;
+      if (res.warning) {
+        $("commitWarningBox").textContent = res.warning;
+        $("commitWarningBox").hidden = false;
+      } else {
+        $("commitWarningBox").hidden = true;
+      }
+    } catch (err) {
+      $("exportCommit").value = `Error: ${err.message}`;
+    }
+  }
+
+  async function loadPrMarkdownExport(scope = state.prExportScope) {
+    state.prExportScope = scope;
+    $("btnScopeBranch").classList.toggle("active", scope === "branch");
+    $("btnScopeCampaign").classList.toggle("active", scope === "campaign");
+    $("exportMarkdown").value = "Loading...";
+    try {
+      const res = await apiFetch(`/api/export/pr-summary?scope=${scope}`);
+      $("exportPrTitle").value = res.pr_title;
+      $("exportMarkdown").value = res.markdown;
     } catch (err) {
       $("exportMarkdown").value = `Error: ${err.message}`;
     }
   }
 
-  // Wire events
+  async function openExportModal() {
+    if (state.workspaceMode === "review") {
+      await openReviewExportModal();
+      return;
+    }
+    $("exportDialog").showModal();
+    await Promise.all([loadCommitPreview(""), loadPrMarkdownExport(state.prExportScope)]);
+  }
+
+  async function openReviewExportModal() {
+    if (!state.prData) {
+      showToast("Load a PR first to export a review");
+      return;
+    }
+    $("reviewExportDialog").showModal();
+    $("ghSubmitStatus").textContent = "";
+    await refreshReviewExportPreview();
+  }
+
+  async function refreshReviewExportPreview() {
+    if (!state.prData) return;
+    $("reviewExportMarkdown").value = "Building review summary...";
+    try {
+      const payload = {
+        source: state.prData.source,
+        summary_note: $("reviewSummaryNoteInput").value,
+      };
+      if (state.prData.source === "github") {
+        payload.pr_ref = `#${state.prData.pr_number}`;
+        payload.repo = state.prData.repo;
+      }
+      const res = await apiFetch("/api/pr-review/export", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      $("reviewExportMarkdown").value = res.markdown;
+      const canGh = state.prData.source === "github" && state.prData.can_submit_gh;
+      $("ghSubmitBox").hidden = !canGh;
+      $("inlineCommentsLabel").textContent = `Post ${res.inline_comments_count} inline comment(s) / suggestion(s) on master_dv.divehi.txt`;
+    } catch (err) {
+      $("reviewExportMarkdown").value = `Error: ${err.message}`;
+    }
+  }
+
+  // Debounced full-text verse search
+  let searchTimer = null;
+  function handleSidebarSearchInput(rawVal) {
+    state.sidebarSearch = rawVal;
+    const q = rawVal.trim();
+    clearTimeout(searchTimer);
+
+    if (state.preset !== "all" || !q) {
+      state.searchResults = null;
+      renderSidebar();
+      return;
+    }
+    // Check if query matches any surah number/name locally; if it contains non-ASCII (Dhivehi/Arabic) or >= 3 chars, also run full-text verse search
+    const hasNonAscii = /[^\x00-\x7F]/.test(q);
+    const matchesSurah = state.surahs.some((s) =>
+      `${s.number} ${s.english_name} ${s.arabic_name}`.toLowerCase().includes(q.toLowerCase())
+    );
+    if (!hasNonAscii && matchesSurah && q.length < 4) {
+      state.searchResults = null;
+      renderSidebar();
+      return;
+    }
+    searchTimer = setTimeout(async () => {
+      try {
+        const res = await apiFetch(`/api/search?q=${encodeURIComponent(q)}&limit=60`);
+        if (state.sidebarSearch.trim() !== q) return;
+        state.searchResults = res.results;
+        renderSidebar();
+      } catch {
+        state.searchResults = null;
+        renderSidebar();
+      }
+    }, 220);
+  }
+
+  // Events
   function bindEvents() {
     $("btnToggleSidebar").addEventListener("click", () => {
       const collapsed = $("workspace").classList.toggle("sidebar-collapsed");
       $("btnToggleSidebar").setAttribute("aria-expanded", collapsed ? "false" : "true");
+    });
+
+    $("btnWorkspaceBrowse").addEventListener("click", () => setWorkspaceMode("browse"));
+    $("btnWorkspaceReview").addEventListener("click", () => setWorkspaceMode("review"));
+
+    $("presetSelect").addEventListener("change", (e) => {
+      state.searchResults = null;
+      setPreset(e.target.value);
+    });
+
+    $("btnApplyCustomList").addEventListener("click", () => {
+      const raw = $("customListInput").value;
+      localStorage.setItem("qfw_custom_list", raw);
+      state.customQueue = parseCustomVerseList(raw);
+      renderSidebar();
+      if (state.customQueue.length) {
+        loadAyah(state.customQueue[0].surah, state.customQueue[0].ayah);
+        showToast(`Loaded ${state.customQueue.length} verse(s)`);
+      } else {
+        showToast("No valid verse references found");
+      }
     });
 
     $("jumpForm").addEventListener("submit", (e) => {
@@ -864,10 +1488,12 @@
       }
       $("jumpInput").blur();
       $("jumpInput").value = "";
+      if (state.workspaceMode === "review") setWorkspaceMode("browse");
       loadAyah(parsed.surah, parsed.ayah);
     });
 
     $("progressPill").addEventListener("click", openExportModal);
+    $("reviewProgressPill").addEventListener("click", openReviewExportModal);
     $("btnExport").addEventListener("click", openExportModal);
     $("btnSettings").addEventListener("click", openSettingsModal);
     $("btnShortcuts").addEventListener("click", () => $("shortcutsDialog").showModal());
@@ -879,29 +1505,132 @@
     $("btnTheme").addEventListener("click", () => applyTheme(state.theme === "paper" ? "dusk" : "paper"));
     $("errorBannerClose").addEventListener("click", hideError);
 
-    // Sidebar tabs & filters
-    $("tabMarked").addEventListener("click", () => {
-      state.sidebarTab = "marked";
-      $("tabMarked").classList.add("active");
-      $("tabAll").classList.remove("active");
-      renderSidebar();
-    });
-    $("tabAll").addEventListener("click", () => {
-      state.sidebarTab = "all";
-      $("tabAll").classList.add("active");
-      $("tabMarked").classList.remove("active");
-      renderSidebar();
-    });
-    document.querySelectorAll(".filter-pill").forEach((btn) => {
+    document.querySelectorAll("#filterRow .filter-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.markedFilter = btn.dataset.filter;
         syncFilterPills();
         renderSidebar();
       });
     });
-    $("sidebarSearch").addEventListener("input", (e) => {
-      state.sidebarSearch = e.target.value;
-      renderSidebar();
+
+    document.querySelectorAll("#reviewFilterRow .filter-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.prReviewFilter = btn.dataset.reviewFilter;
+        syncReviewFilterPills();
+        renderReviewSidebar();
+      });
+    });
+
+    $("sidebarSearch").addEventListener("input", (e) => handleSidebarSearchInput(e.target.value));
+
+    // PR Review loader events
+    $("prLoadForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const ref = $("prRefInput").value.trim();
+      if (!ref) return;
+      loadPrForReview({ source: "github", pr_ref: ref });
+    });
+
+    $("btnLoadLocalPr").addEventListener("click", () => {
+      loadPrForReview({ source: "local" });
+    });
+
+    $("btnFetchOpenPrs").addEventListener("click", async () => {
+      const box = $("openPrList");
+      if (!box.hidden) { box.hidden = true; return; }
+      box.hidden = false;
+      box.textContent = "Loading open PRs...";
+      try {
+        const res = await apiFetch("/api/pr-review/open");
+        box.textContent = "";
+        if (!res.prs.length) {
+          box.textContent = "No open PRs found.";
+          return;
+        }
+        for (const pr of res.prs) {
+          box.append(
+            el(
+              "button",
+              {
+                type: "button",
+                class: "open-pr-item",
+                onclick: () => {
+                  $("prRefInput").value = `#${pr.number}`;
+                  loadPrForReview({ source: "github", pr_ref: `#${pr.number}`, repo: pr.repo });
+                },
+              },
+              [
+                el("strong", { text: `#${pr.number} ${pr.title}` }),
+                el("span", { class: "muted", text: `${pr.author} · ${pr.base_ref} ← ${pr.head_ref}` }),
+              ]
+            )
+          );
+        }
+      } catch (err) {
+        box.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    // PR Verdict buttons
+    $("btnVerdictApprove").addEventListener("click", () => savePrVerdict("approved", true));
+    $("btnVerdictChanges").addEventListener("click", () => {
+      syncVerdictButtons("changes_requested");
+      if (state.prCurrentItem) state.prCurrentItem.verdict = "changes_requested";
+      $("prSuggestionDetails").open = true;
+      $("prCommentInput").focus();
+    });
+    $("btnVerdictFlag").addEventListener("click", () => savePrVerdict("flagged", false));
+    $("btnVerdictReset").addEventListener("click", () => {
+      $("prCommentInput").value = "";
+      $("prSuggestionInput").value = "";
+      savePrVerdict("pending", false);
+    });
+    $("btnFillSuggestion").addEventListener("click", () => {
+      if (state.prCurrentItem) {
+        $("prSuggestionInput").value = state.prCurrentItem.head_text;
+        $("prSuggestionInput").focus();
+      }
+    });
+    $("btnSaveVerdictNext").addEventListener("click", () => {
+      if (!state.prCurrentItem) return;
+      const v = state.prCurrentItem.verdict === "pending" ? "approved" : state.prCurrentItem.verdict;
+      savePrVerdict(v, true);
+    });
+    $("btnOpenReviewSubmit").addEventListener("click", openReviewExportModal);
+    $("btnReviewPrev").addEventListener("click", () => stepPrReview(-1));
+    $("btnReviewNext").addEventListener("click", () => stepPrReview(1));
+
+    // Review export & gh submit modal
+    $("reviewSummaryNoteInput").addEventListener("change", refreshReviewExportPreview);
+    $("btnCopyReviewMd").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("reviewExportMarkdown").value);
+        showToast("Copied review markdown");
+      } catch { showToast("Clipboard unavailable"); }
+    });
+    $("btnSubmitGhReview").addEventListener("click", async () => {
+      if (!state.prData || state.prData.source !== "github") return;
+      const event = $("ghReviewEvent").value;
+      if (!window.confirm(`Post ${event} review to ${state.prData.repo} PR #${state.prData.pr_number}?`)) return;
+      $("btnSubmitGhReview").disabled = true;
+      $("ghSubmitStatus").textContent = "Submitting review via gh CLI...";
+      try {
+        const res = await apiFetch("/api/pr-review/submit", {
+          method: "POST",
+          body: JSON.stringify({
+            pr_ref: `${state.prData.repo}#${state.prData.pr_number}`,
+            event,
+            summary_note: $("reviewSummaryNoteInput").value,
+            include_inline: $("chkIncludeInline").checked,
+          }),
+        });
+        $("ghSubmitStatus").textContent = `Submitted (${res.state}, ${res.inline_comments} inline comment(s)) — ${res.html_url}`;
+        showToast("PR review submitted to GitHub");
+      } catch (err) {
+        $("ghSubmitStatus").textContent = `Error: ${err.message}`;
+      } finally {
+        $("btnSubmitGhReview").disabled = false;
+      }
     });
 
     // PDF toolbar
@@ -963,9 +1692,7 @@
       try {
         await navigator.clipboard.writeText(line);
         showToast("Copied full verse line");
-      } catch {
-        showToast("Clipboard unavailable");
-      }
+      } catch { showToast("Clipboard unavailable"); }
     });
 
     $("btnSave").addEventListener("click", () => saveCurrent(false));
@@ -1010,6 +1737,23 @@
         renderSidebar();
         showToast(`Switched to ${res.mode_info.mode} mode`);
         await loadAyah(state.currentSurah, state.currentAyah, { skipDirtyCheck: true });
+      } catch (err) {
+        showError(`Settings error: ${err.message}`);
+      }
+    });
+
+    $("btnSaveBaselineSha").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/settings", {
+          method: "POST",
+          body: JSON.stringify({ baseline_sha: $("baselineShaInput").value }),
+        });
+        state.modeInfo = res.mode_info;
+        state.marked = res.marked;
+        renderRepoStatusBox();
+        renderProgress();
+        renderSidebar();
+        showToast("Updated campaign baseline SHA");
       } catch (err) {
         showError(`Settings error: ${err.message}`);
       }
@@ -1072,11 +1816,56 @@
       $("cacheActionStatus").textContent = `Cached surahs: ${toCache.join(", ")}.`;
     });
 
-    // Export modal actions
+    // Export modal tabs & actions
+    $("tabExportCommit").addEventListener("click", () => {
+      $("tabExportCommit").classList.add("active");
+      $("tabExportPr").classList.remove("active");
+      $("exportCommitSection").hidden = false;
+      $("exportPrSection").hidden = true;
+    });
+    $("tabExportPr").addEventListener("click", () => {
+      $("tabExportPr").classList.add("active");
+      $("tabExportCommit").classList.remove("active");
+      $("exportPrSection").hidden = false;
+      $("exportCommitSection").hidden = true;
+    });
+    $("commitSurahSelect").addEventListener("change", (e) => loadCommitPreview(e.target.value));
+    $("btnScopeBranch").addEventListener("click", () => loadPrMarkdownExport("branch"));
+    $("btnScopeCampaign").addEventListener("click", () => loadPrMarkdownExport("campaign"));
+
+    $("btnGitCommitDirect").addEventListener("click", async () => {
+      const msg = $("exportCommit").value.trim();
+      if (!msg) return;
+      if (!window.confirm("Stage and commit master_dv.divehi.txt with this message?")) return;
+      $("btnGitCommitDirect").disabled = true;
+      try {
+        const res = await apiFetch("/api/git/commit", {
+          method: "POST",
+          body: JSON.stringify({ message: msg }),
+        });
+        state.marked = res.marked;
+        state.modeInfo = res.mode_info;
+        state.uncommittedSet.clear();
+        renderProgress();
+        renderModeInfo();
+        renderSidebar();
+        showToast(`Committed ${res.sha}`);
+        await loadCommitPreview("");
+      } catch (err) {
+        showError(`Commit failed: ${err.message}`);
+      }
+    });
+
     $("btnCopyMarkdown").addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText($("exportMarkdown").value);
         showToast("Copied PR markdown");
+      } catch { showToast("Clipboard unavailable"); }
+    });
+    $("btnCopyPrTitle").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("exportPrTitle").value);
+        showToast("Copied PR title");
       } catch { showToast("Clipboard unavailable"); }
     });
     $("btnCopyCommit").addEventListener("click", async () => {
@@ -1110,12 +1899,13 @@
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        saveCurrent(false);
+        if (state.workspaceMode === "browse") saveCurrent(false);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        saveCurrent(true);
+        if (state.workspaceMode === "browse") saveCurrent(true);
+        else $("btnSaveVerdictNext").click();
         return;
       }
       if (e.key === "Escape") {
@@ -1129,11 +1919,17 @@
         $("jumpInput").focus();
         $("jumpInput").select();
       } else if (e.key === "j") {
-        const next = getAdjacentQueueItem(1);
-        if (next) loadAyah(next.surah, next.ayah);
+        if (state.workspaceMode === "review") stepPrReview(1);
+        else {
+          const next = getAdjacentQueueItem(1);
+          if (next) loadAyah(next.surah, next.ayah);
+        }
       } else if (e.key === "k") {
-        const prev = getAdjacentQueueItem(-1);
-        if (prev) loadAyah(prev.surah, prev.ayah);
+        if (state.workspaceMode === "review") stepPrReview(-1);
+        else {
+          const prev = getAdjacentQueueItem(-1);
+          if (prev) loadAyah(prev.surah, prev.ayah);
+        }
       } else if (e.key === "1") {
         state.pdfMode = "translation";
         renderPdfView();
@@ -1147,8 +1943,12 @@
         renderFullPage(state.currentSurah, state.fullPageNum - 1);
       } else if (e.key === "]" && state.pdfMode === "full") {
         renderFullPage(state.currentSurah, state.fullPageNum + 1);
-      } else if (e.key === "f") {
+      } else if (e.key === "f" && state.workspaceMode === "browse") {
         $("btnFalseReport").click();
+      } else if (e.key === "a" && state.workspaceMode === "review") {
+        $("btnVerdictApprove").click();
+      } else if (e.key === "c" && state.workspaceMode === "review") {
+        $("btnVerdictChanges").click();
       } else if (e.key === "?") {
         e.preventDefault();
         $("shortcutsDialog").showModal();
@@ -1163,17 +1963,24 @@
     applyDvFont(state.dvFont);
     $("verseEditor").value = "";
     bindEvents();
+
+    const savedCustom = localStorage.getItem("qfw_custom_list") || "";
+    $("customListInput").value = savedCustom;
+
     try {
       const data = await apiFetch("/api/bootstrap");
       state.modeInfo = data.mode_info;
       state.surahs = data.surahs;
       state.surahByNum = Object.fromEntries(data.surahs.map((s) => [s.number, s]));
       state.marked = data.marked;
+      state.branchChangedSet = new Set(data.branch_changed_verses || []);
+      state.uncommittedSet = new Set(data.uncommitted_verses || []);
       state.cacheStatus = data.cache_status;
+      if (savedCustom) state.customQueue = parseCustomVerseList(savedCustom);
 
       renderModeInfo();
-      renderProgress();
-      renderSidebar();
+      setPreset(state.preset);
+      setWorkspaceMode(state.workspaceMode);
 
       let target = { surah: 4, ayah: 10 };
       if (data.last_verse && /^\d+:\d+$/.test(data.last_verse)) {
