@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper" data-layout="stacked">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quran Fix Workbench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.hassaanmv.com/host/tharujamaanu.css">
+  <link rel="stylesheet" href="https://fonts.hassaanmv.com/host/faruma.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="topbar-left">
+      <button id="btnToggleSidebar" class="icon-btn" type="button" title="Toggle queue sidebar" aria-label="Toggle queue sidebar" aria-expanded="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+      </button>
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v18H6.5A2.5 2.5 0 0 1 4 18.5z"/>
+          <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v18h5.5A2.5 2.5 0 0 0 20 18.5z"/>
+        </svg>
+        <span class="brand-name">Quran Fix Workbench</span>
+      </div>
+      <form id="jumpForm" class="jump-form" role="search" autocomplete="off">
+        <svg class="jump-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+        <input id="jumpInput" type="text" placeholder="Jump to 4:10" aria-label="Jump to surah and ayah (e.g. 4:10)" spellcheck="false">
+        <kbd class="kbd-hint">/</kbd>
+      </form>
+    </div>
+
+    <div class="topbar-right">
+      <button id="progressPill" class="progress-pill" type="button" title="Open PR progress summary">
+        <span class="progress-bar-track" aria-hidden="true"><span id="progressBarFill" class="progress-bar-fill"></span></span>
+        <span id="progressText" class="tabular">0/0 · 0.0%</span>
+      </button>
+
+      <div class="segmented-group" role="group" aria-label="Workspace layout">
+        <button id="btnLayoutStacked" class="seg-btn active" type="button" title="Stacked layout">Stacked</button>
+        <button id="btnLayoutSplit" class="seg-btn" type="button" title="Split side-by-side layout">Split</button>
+      </div>
+
+      <button id="btnTheme" class="icon-btn" type="button" title="Switch theme (Paper / Dusk)" aria-label="Switch theme">
+        <svg id="themeIconSun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+
+      <button id="btnExport" class="icon-btn" type="button" title="PR summary & patch export" aria-label="PR summary and patch export">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
+      </button>
+
+      <button id="btnSettings" class="icon-btn" type="button" title="Settings & PDF cache" aria-label="Settings and PDF cache">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.26 1.3.73 1.77.47.47 1.11.73 1.77.73H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+
+      <button id="btnShortcuts" class="icon-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.5-2.4 2-2.4 3.3"/><circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace" id="workspace">
+    <aside class="sidebar" id="sidebar" aria-label="Issue queue and surah browser">
+      <div class="sidebar-head">
+        <div class="tab-bar" role="tablist">
+          <button id="tabMarked" class="tab-btn active" role="tab" aria-selected="true" type="button">Marked</button>
+          <button id="tabAll" class="tab-btn" role="tab" aria-selected="false" type="button">All Surahs</button>
+        </div>
+
+        <div id="filterRow" class="filter-row" role="group" aria-label="Filter marked issues">
+          <button class="filter-pill active" data-filter="remaining" type="button">Remaining</button>
+          <button class="filter-pill" data-filter="fixed" type="button">Fixed</button>
+          <button class="filter-pill" data-filter="false_report" type="button">False</button>
+          <button class="filter-pill" data-filter="all" type="button">All</button>
+        </div>
+
+        <div class="sidebar-search">
+          <input id="sidebarSearch" type="search" placeholder="Filter surah number or name..." aria-label="Filter surahs" autocomplete="off">
+        </div>
+      </div>
+
+      <div id="sidebarList" class="sidebar-list" role="region" aria-live="polite">
+        <div class="skeleton-block"></div>
+        <div class="skeleton-block"></div>
+        <div class="skeleton-block"></div>
+      </div>
+
+      <div class="sidebar-foot">
+        <span id="modeBadge" class="mode-badge">Standalone Draft</span>
+        <span id="cacheFootText" class="tabular muted">0/114 PDFs cached</span>
+      </div>
+    </aside>
+
+    <main class="stage" id="stage" tabindex="-1">
+      <div id="errorBanner" class="banner banner-error" hidden role="alert">
+        <span id="errorBannerText"></span>
+        <button id="errorBannerClose" class="banner-close" type="button" aria-label="Dismiss error">&times;</button>
+      </div>
+
+      <div class="stage-grid" id="stageGrid">
+        <!-- PDF Viewer Pane -->
+        <section class="pane pdf-pane" aria-label="Authoritative Presidency PDF viewer">
+          <div class="pane-head">
+            <div class="verse-title-group">
+              <h1 id="verseTitle" class="verse-title tabular">Surah 4:10</h1>
+              <span id="surahSubtitle" class="surah-subtitle">An-Nisa'</span>
+              <span id="combinedBadge" class="pill pill-amber" hidden></span>
+              <span id="interpolatedBadge" class="pill pill-warn" hidden>Interpolated</span>
+              <span id="statusBadge" class="pill pill-neutral">Remaining</span>
+            </div>
+
+            <div class="pdf-meta-group">
+              <span id="pdfPageMeta" class="pdf-page-meta tabular">PDF p.—</span>
+              <a id="openPdfLink" class="link-btn" href="#" target="_blank" rel="noopener noreferrer" title="Open official Presidency PDF in a new tab">
+                <span>Source PDF</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </a>
+            </div>
+          </div>
+
+          <div class="pdf-toolbar">
+            <div class="segmented-group" role="group" aria-label="PDF view mode">
+              <button class="seg-btn active" data-mode="translation" type="button" title="Cropped Dhivehi translation (1)">Translation</button>
+              <button class="seg-btn" data-mode="both" type="button" title="Arabic ayah and Dhivehi translation (2)">Arabic + Translation</button>
+              <button class="seg-btn" data-mode="full" type="button" title="Interactive full PDF page (3)">Full Page</button>
+            </div>
+
+            <div id="cropControls" class="toolbar-controls">
+              <div class="control-inline" role="group" aria-label="Crop padding">
+                <button class="mini-btn" data-pad="tight" type="button">Tight</button>
+                <button class="mini-btn active" data-pad="normal" type="button">Normal</button>
+                <button class="mini-btn" data-pad="generous" type="button">Generous</button>
+              </div>
+              <button id="btnOverlay" class="toggle-btn" type="button" aria-pressed="false" title="Highlight lines with possible Thaana differences">
+                <span class="dot-indicator" aria-hidden="true"></span>
+                Diff Overlay
+              </button>
+            </div>
+
+            <div id="fullPageControls" class="toolbar-controls" hidden>
+              <button id="btnPrevPage" class="mini-btn" type="button" title="Previous PDF page ([)">&larr; Prev</button>
+              <label class="page-jump-label">
+                <span>p.</span>
+                <input id="pageJumpInput" class="page-jump-input tabular" type="number" min="1" value="1" aria-label="PDF page number">
+                <span id="pageTotalLabel" class="tabular">/ 1</span>
+              </label>
+              <button id="btnNextPage" class="mini-btn" type="button" title="Next PDF page (])">Next &rarr;</button>
+            </div>
+
+            <div class="zoom-controls" role="group" aria-label="Zoom">
+              <button id="btnZoomOut" class="mini-btn" type="button" aria-label="Zoom out">&minus;</button>
+              <span id="zoomLabel" class="zoom-label tabular">100%</span>
+              <button id="btnZoomIn" class="mini-btn" type="button" aria-label="Zoom in">+</button>
+              <button id="btnZoomFit" class="mini-btn active" type="button">Fit</button>
+            </div>
+          </div>
+
+          <div id="pageAyahStrip" class="page-ayah-strip" hidden aria-label="Ayahs on this PDF page"></div>
+
+          <div id="pdfViewport" class="pdf-viewport" tabindex="0">
+            <div id="pdfContent" class="pdf-content">
+              <div class="skeleton-crop"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Editor Pane -->
+        <section class="pane editor-pane" aria-label="Translation diff and editor">
+          <div class="diff-assist-bar">
+            <div class="diff-assist-head">
+              <button id="btnToggleDiffAssist" class="disclosure-btn" type="button" aria-expanded="true">
+                <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                <span>Suspect Thaana Diff</span>
+              </button>
+              <span id="diffSummary" class="diff-summary">Analyzing PDF text layer...</span>
+            </div>
+            <div id="diffAssistBody" class="diff-assist-body">
+              <div id="diffTokens" class="diff-tokens rtl-thaana" dir="rtl" lang="dv"></div>
+              <div class="diff-legend">
+                <span><i class="swatch swatch-diff"></i>Possible Thaana mismatch</span>
+                <span><i class="swatch swatch-arabic"></i>Embedded Arabic word (verify visually in PDF image)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <div class="editor-head">
+              <div class="editor-label-row">
+                <label for="verseEditor" class="editor-label">Master Translation</label>
+                <span id="dirtyBadge" class="pill pill-amber" hidden>Unsaved edit</span>
+                <label id="pairedSyncWrap" class="checkbox-label" hidden>
+                  <input id="chkApplyPaired" type="checkbox" checked>
+                  <span id="pairedSyncText">Also update paired ayah</span>
+                </label>
+              </div>
+              <div class="quick-insert-bar" aria-label="Quick insert characters">
+                <button class="insert-btn rtl-char" type="button" data-insert="،" title="Arabic comma (U+060C)">،</button>
+                <button class="insert-btn rtl-char" type="button" data-insert="؟" title="Arabic question mark (U+061F)">؟</button>
+                <button class="insert-btn rtl-char insert-allah" type="button" data-insert="اللَّه" title="Insert exact repo sequence for Allah">اللَّه</button>
+                <button class="insert-btn" type="button" data-wrap="()" title="Wrap selection in parentheses">( )</button>
+                <button class="insert-btn" type="button" data-insert="!" title="Exclamation mark">!</button>
+                <button class="insert-btn" type="button" data-insert="." title="Period">.</button>
+                <button id="btnCopyLine" class="mini-btn" type="button" title="Copy full surah|ayah|text line">Copy Line</button>
+                <div class="segmented-group" role="group" aria-label="Dhivehi font">
+                  <button class="seg-btn active" data-dv-font="tharujamaanu" type="button" title="Tharujamaanu (Thaana + vocalized Arabic)">Tharujamaanu</button>
+                  <button class="seg-btn" data-dv-font="faruma" type="button" title="Faruma (Presidency PDF typeface)">Faruma</button>
+                </div>
+              </div>
+            </div>
+
+            <textarea id="verseEditor" class="verse-editor rtl-thaana" dir="rtl" lang="dv" rows="4" spellcheck="false" autocomplete="off" placeholder="Translation text loads here..."></textarea>
+
+            <div id="liveEditDiff" class="live-edit-diff" hidden>
+              <div class="live-diff-label">Changes vs base branch</div>
+              <div id="liveEditDiffTokens" class="diff-tokens rtl-thaana" dir="rtl" lang="dv"></div>
+            </div>
+
+            <div id="falseReportBar" class="false-report-bar" hidden>
+              <div class="false-report-note-wrap">
+                <label for="falseReportNote" class="sr-only">False report note</label>
+                <input id="falseReportNote" type="text" placeholder="Optional note explaining why the PDF matches master_dv.divehi.txt...">
+                <button id="btnSaveFalseReport" class="btn btn-amber" type="button">Confirm False Report</button>
+                <button id="btnCancelFalseReport" class="btn btn-ghost" type="button">Cancel</button>
+              </div>
+            </div>
+
+            <details id="contextDetails" class="context-details">
+              <summary class="context-summary">Adjacent verses context (N&minus;1 / N+1)</summary>
+              <div class="context-body">
+                <div class="context-row">
+                  <span id="prevCtxLabel" class="ctx-label tabular">N&minus;1</span>
+                  <p id="prevCtxText" class="ctx-text rtl-thaana" dir="rtl" lang="dv">&mdash;</p>
+                </div>
+                <div class="context-row">
+                  <span id="nextCtxLabel" class="ctx-label tabular">N+1</span>
+                  <p id="nextCtxText" class="ctx-text rtl-thaana" dir="rtl" lang="dv">&mdash;</p>
+                </div>
+              </div>
+            </details>
+
+            <div class="action-bar">
+              <div class="action-left">
+                <button id="btnSave" class="btn btn-primary" type="button" title="Save fix (Ctrl+S)">Save Fix</button>
+                <button id="btnSaveNext" class="btn btn-primary-outline" type="button" title="Save and open next item in queue (Ctrl+Enter)">Save &amp; Next</button>
+                <button id="btnRevert" class="btn btn-ghost" type="button" title="Revert verse back to base text">Revert</button>
+                <button id="btnFalseReport" class="btn btn-ghost" type="button" title="Toggle false report (f)">Mark False Report</button>
+              </div>
+              <div class="action-right">
+                <span id="queuePosLabel" class="queue-pos tabular muted"></span>
+                <button id="btnPrevVerse" class="btn btn-ghost" type="button" title="Previous in queue (k)">&larr; Prev</button>
+                <button id="btnNextVerse" class="btn btn-ghost" type="button" title="Next in queue (j)">Next &rarr;</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Settings Modal -->
+  <dialog id="settingsDialog" class="modal" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <h2 id="settingsTitle">Settings &amp; PDF Cache</h2>
+      <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-group">
+        <label for="repoPathInput" class="field-label">Local Quran-Translation repository path</label>
+        <p class="field-hint">Point to your local PR #61 checkout to save fixes straight into <code>master_dv.divehi.txt</code> with git branch tracking. Leave blank for Standalone Draft mode.</p>
+        <div class="inline-field">
+          <input id="repoPathInput" type="text" placeholder="/path/to/Quran-Translation">
+          <button id="btnSaveRepoPath" class="btn btn-primary" type="button">Apply</button>
+        </div>
+        <div id="repoStatusInfo" class="info-box"></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="field-group">
+        <div class="field-label">Marked issue list &amp; PDF cache</div>
+        <p class="field-hint">Refresh the live list from <code>inshal.dev</code> or pre-download PDFs for faster offline proofreading.</p>
+        <div class="btn-row">
+          <button id="btnRefreshIssues" class="btn btn-ghost" type="button">Refresh inshal.dev List</button>
+          <button id="btnPrefetchCurrent" class="btn btn-ghost" type="button">Cache Current Surah PDF</button>
+          <button id="btnPrefetchNext5" class="btn btn-ghost" type="button">Cache Next 5 Remaining Surahs</button>
+        </div>
+        <p id="cacheActionStatus" class="field-hint tabular"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- PR Summary & Export Modal -->
+  <dialog id="exportDialog" class="modal modal-wide" aria-labelledby="exportTitle">
+    <div class="modal-head">
+      <h2 id="exportTitle">PR #61 Summary &amp; Export</h2>
+      <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-group">
+        <div class="field-label-row">
+          <label for="exportMarkdown" class="field-label">Progress markdown (PR description)</label>
+          <button id="btnCopyMarkdown" class="mini-btn" type="button">Copy Markdown</button>
+        </div>
+        <textarea id="exportMarkdown" class="mono-area" rows="10" readonly></textarea>
+      </div>
+      <div class="field-group">
+        <div class="field-label-row">
+          <label for="exportCommit" class="field-label">Suggested commit message</label>
+          <button id="btnCopyCommit" class="mini-btn" type="button">Copy Commit Message</button>
+        </div>
+        <textarea id="exportCommit" class="mono-area" rows="4" readonly></textarea>
+      </div>
+      <div class="btn-row">
+        <a id="btnDownloadPatch" class="btn btn-primary" href="/api/export/patch?download=1" download="quran-fixes.patch">Download Unified .patch</a>
+        <button id="btnCopyPatch" class="btn btn-ghost" type="button">Copy .patch</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <dialog id="shortcutsDialog" class="modal" aria-labelledby="shortcutsTitle">
+    <div class="modal-head">
+      <h2 id="shortcutsTitle">Keyboard Shortcuts</h2>
+      <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <dl class="shortcut-list">
+        <div><dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Save current verse fix</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Save fix and jump to next item in queue</dd></div>
+        <div><dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / Previous item in queue (when outside editor)</dd></div>
+        <div><dt><kbd>/</kbd> or <kbd>g</kbd></dt><dd>Focus quick-jump box (e.g. <code>4:10</code>)</dd></div>
+        <div><dt><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></dt><dd>Translation / Arabic + Translation / Full Page view</dd></div>
+        <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Previous / Next PDF page in Full Page view</dd></div>
+        <div><dt><kbd>f</kbd></dt><dd>Mark / unmark current verse as false report</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Open this shortcuts guide</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close modal or leave editor</dd></div>
+      </dl>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
